@@ -348,7 +348,7 @@ def fmt_x100(e: int) -> str:
     return f"{e // 100}.{e % 100:02d}"
 
 
-def exact_avg_itsr_frac(h: int, t: int, k: int, q_exp: int) -> tuple[Fraction, str]:
+def exact_avg_itsr_frac(h: int, t: int, k: int, q: int) -> tuple[Fraction, str]:
     # Exact binomial sum: sum_{r=1}^{c} C(q, r) p^r (1-p)^(q-r) (1 - (1 - 1/t)^r)^k + tail
     # Upper-bounded rigorously via Poisson/binomial moment bound: for Bin(q, alpha),
     # Pr[Bin(q, alpha) = r] <= C(q, r) alpha^r <= (q*alpha)^r / r! (for all r >= 1), and
@@ -357,9 +357,8 @@ def exact_avg_itsr_frac(h: int, t: int, k: int, q_exp: int) -> tuple[Fraction, s
     # Wait: for upper bound on Pr[cov], note Pr[Bin(q, alpha)=r] = C(q,r) alpha^r (1-alpha)^{q-r}.
     # Since (1-alpha)^q <= e^{-lam} (exact: 1-x <= e^{-x}), we upper-bound (1-alpha)^{q-r}
     # by e^{-lam} / (1-alpha)^r with rational upper enclosure of e^{-lam}!
-    q = 1 << q_exp
-    lam = Fraction(q, 1 << h)  # exact 1/4 for (42, 2^40)
-    # Rational upper bound on e^{-1/4}: truncated alternating Taylor series at odd term 19
+    lam = Fraction(q, 1 << h)  # exact 10^12 / 2^42 for q_s = 10^12
+    # Rational upper bound on e^{-lam}: truncated alternating Taylor series at odd term 19
     e_neg_lam_up = sum(((-lam) ** j) / math.factorial(j) for j in range(21))
     assert e_neg_lam_up > Fraction(0)
     alpha = Fraction(1, 1 << h)
@@ -508,12 +507,13 @@ def main():
     assert kat["end_to_end"]["vec_b"]["verify_comps"] == 1234
     assert kat["end_to_end"]["vec_c"]["verify_comps"] == 1234 + b3_comps(1025) - 1
 
-    # Exact-rational averaged-ITSR floor & Theorem 2 / Theorem 5 checks
-    A12, a12_str = exact_avg_itsr_frac(42, 4096, 12, 40)
-    assert a12_str == "131.55" or a12_str == "131.56", f"Got {a12_str}"
+    # Exact-rational averaged-ITSR floor & Theorem 2 / Theorem 5 checks (q_s = 10^12)
+    Q_CAP = 10 ** 12
+    A12, a12_str = exact_avg_itsr_frac(42, 4096, 12, Q_CAP)
+    assert a12_str == "132.11", f"Got {a12_str}"
     N128, D256, C128, W128 = 1 << 128, 1 << 256, 1229, 192
     for cm in (1, b3_comps(1 << 20)):
-        qc, qs = 1 << 126, 1 << 40
+        qc, qs = 1 << 126, Q_CAP
         q0 = qc + 3 + cm
         R1 = 2 + qs * (2 * cm + 3)
         Rpriv = 2 + qs * (1 + cm)
@@ -524,7 +524,7 @@ def main():
                        + q0 * Rpriv + qs * (cm + 3) * qc + q0 * (qs * (cm + 2) + 2), D256)
         )
         cl_str = fmt_x100(exact_floor_neg_log2_x100(tot_cl))
-        assert cl_str == "0.37" or cl_str == "0.36" or cl_str == "0.32" or cl_str == "0.38", f"cl_str={cl_str}"
+        assert cl_str == "0.38", f"cl_str={cl_str}"
     print(f"Averaged-ITSR floor: {a12_str} b; Classical @ q_c=2^126: <= 2^(-{cl_str}); Ver(64B)={ver_64}, Sign(64B)={sign_2p}, Sig={SIG_LEN} B.")
     print("ALL BLINCS-128 (PID = 0x5B) EXACT & CRYPTOGRAPHIC CHECKS PASSED.")
 
