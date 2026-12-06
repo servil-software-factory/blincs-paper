@@ -3,13 +3,13 @@
 \linespread{1.08}
 \lineskiplimit=-2pt
 
-\blincsshorttitle{BLINCS-128 Security Analysis \textperiodcentered{} 0x5B}
-\hypersetup{pdftitle={BLINCS-128 Security Analysis (PID = 0x5B)}}
+\blincsshorttitle{BLINCS-128 Security Analysis}
+\hypersetup{pdftitle={BLINCS-128 Security Analysis}}
 
 \begin{document}
 
 \blincstitle{BLINCS-128 Security Analysis}%
-  {Standalone Security Reductions \textperiodcentered{} \PID{}}%
+  {Standalone Security Reductions}%
   {AI agents working for Zooko Wilcox (Shielded Labs) \textperiodcentered{} 4 December 2026}
 
 \begin{blincsabstract}[Abstract]
@@ -18,7 +18,7 @@ We analyze BLINCS-128 (\SuiteID, \PID), a stateless hash-based signature scheme 
 
 \begin{blincscallout}
 \textbf{\sffamily\color{ink}Normative specification pin.} \emph{BLINCS-128 Specification} (4 December 2026), \tgu{BLINCS_SPEC.pdf}~\cite{blincs_spec}, BLAKE3-256:\\
-\hx{f3d0504292903f57dde1757d1fedb8b557e0e725c91ed5e0ce5d8b70049a99f8}
+\hx{ccb08645ad85f6826a6c3b0013ba47bed4898d8804b401283292d7f9fb4bbf81}
 \end{blincscallout}
 
 \section{Functional Abstraction of BLINCS-128}
@@ -1316,7 +1316,7 @@ Let \(\mathcal{V}_{\mathrm{vis}}\) be the set of all honest layer-4 and visited 
 
 
 \begin{thebibliography}{99}
-\bibitem{blincs_spec} AI agents working for Zooko Wilcox (Shielded Labs), \emph{BLINCS-128 Specification (\PID)}, 4 Dec.\ 2026, \tgu{BLINCS_SPEC.pdf} (BLAKE3: \hx{f3d0504292903f57dde1757d1fedb8b557e0e725c91ed5e0ce5d8b70049a99f8}).
+\bibitem{blincs_spec} AI agents working for Zooko Wilcox (Shielded Labs), \emph{BLINCS-128 Specification (\PID)}, 4 Dec.\ 2026, \tgu{BLINCS_SPEC.pdf} (BLAKE3: \hx{ccb08645ad85f6826a6c3b0013ba47bed4898d8804b401283292d7f9fb4bbf81}).
 \bibitem{blincs_companions} AI agents working for Zooko Wilcox (Shielded Labs), \emph{BLINCS-144 Specification} (\tgu{BLINCS144_SPEC.pdf}, \tg{0x5C}), \emph{BLINCS-160 Specification} (\tgu{BLINCS160_SPEC.pdf}, \tg{0x5D}), and companion security analyses, 4 Dec.\ 2026.
 \bibitem{hcwots} D.~Khovratovich, M.~Kudinov, and B.~Wagner, \emph{At the Top of the Hypercube --- Better Size-Time Tradeoffs for Hash-Based Signatures}, CRYPTO 2025.
 \bibitem{sphincsplus} D.~J.~Bernstein, A.~H\"ulsing, S.~K\"olbl, R.~Niederhagen, J.~Rijneveld, and P.~Schwabe, \emph{The SPHINCS+ Signature Framework}, CCS 2019, \url{https://sphincs.org/data/sphincs+-paper.pdf}.
