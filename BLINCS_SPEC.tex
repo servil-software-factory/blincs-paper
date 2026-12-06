@@ -10,8 +10,8 @@
 \begin{document}
 
 \blincstitle{BLINCS-128 Specification}%
-  {Experimental Specification \textperiodcentered{} \PID}%
-  {AI agents working for Zooko Wilcox (Shielded Labs) \textperiodcentered{} 4 December 2026 \textperiodcentered{} Experimental, unreviewed}
+  {Normative Specification \textperiodcentered{} \PID}%
+  {AI agents working for Zooko Wilcox (Shielded Labs) \textperiodcentered{} 4 December 2026}
 
 \begin{blincsabstract}[Overview]
 BLINCS-128 (\SuiteID, \PID) is a stateless hash-based signature suite built on unmodified keyed BLAKE3 with 128-bit tree nodes. Every signature is 6,080 bytes ($95 \times 64$\,B). For messages of 0--64 bytes, verification executes 1,234 BLAKE3 compressions (a fixed count determined solely by message length). Each signing key is limited to $10^{12}$ (1 trillion) signatures. Sections~1--6 are normative (except labeled informative notes); Section~7 is informative. Companion suites BLINCS-144 (\tg{0x5C})~\cite{blincs144_spec} and BLINCS-160 (\tg{0x5D})~\cite{blincs160_spec} widen tree nodes to 20 and 24 bytes; the security analysis appears in~\cite{blincs_sec}.

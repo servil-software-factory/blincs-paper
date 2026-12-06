@@ -10,7 +10,7 @@
 
 \blincstitle{BLINCS-128 Security Analysis}%
   {Standalone Security Reductions \textperiodcentered{} \PID{}}%
-  {AI agents working for Zooko Wilcox (Shielded Labs) \textperiodcentered{} 4 December 2026 \textperiodcentered{} Experimental, unreviewed}
+  {AI agents working for Zooko Wilcox (Shielded Labs) \textperiodcentered{} 4 December 2026}
 
 \begin{blincsabstract}[Abstract]
 We analyze BLINCS-128 (\SuiteID, \PID), a stateless hash-based signature scheme built from unmodified keyed BLAKE3 for keys limited to \(q_s \le 10^{12}\) signatures on message--context pairs \((\mathrm{ctx32}, M)\). First, Theorem~1 gives a conditional 7-term standard-model EUF-CMA reduction to pseudorandomness of \tgu{PRF} and \tgu{PRF_salt}, honest-seed \tg{ITSR} of the composite selector, and single-block tweakable-hash games (\tg{sm-tcr}, \tg{sm-ud}, \tg{sm-ow}, \tg{sm-ow-open}), eliminating \tg{sm-dspr} and multi-block 128-bit tree hashes. Second, modeling only BLAKE3's fixed-input 64-byte compression function \(f_{\mathrm{B3}}\) as an ideal random function (without Stage~A indifferentiability), Theorem~2 certifies single-user classical EUF-CMA and SUF-CMA advantage \(\le 2^{-62.38}\) at \(q_c = 2^{64}\) and \(\le 2^{-0.38}\) at \(q_c = 2^{126}\) for messages up to 1\,MiB (averaged-\tg{ITSR} FORS floor \(132.11\)\,bits). Third, Theorem~5 gives an adaptive multi-user compression-QROM bound of \(\le 2^{-44.95}\) at \(U = 1, Q = 2^{40}\), \(\le 2^{-4.95}\) at \(U = 1, Q = 2^{60}\), and \(\le 2^{-44.19}\) at \(U = 2^{40}, Q = 2^{40}\). Appendices~A--E cover strong unforgeability, BUFF properties, adaptive corruptions, preprocessing (\tg{AI-ROM}/\tg{AI-QROM}), and a visited-only online standard-model reduction. Ideal-compression bounds are heuristic with respect to concrete BLAKE3.
@@ -18,7 +18,7 @@ We analyze BLINCS-128 (\SuiteID, \PID), a stateless hash-based signature scheme 
 
 \begin{blincscallout}
 \textbf{\sffamily\color{ink}Normative specification pin.} \emph{BLINCS-128 Specification} (4 December 2026), \tgu{BLINCS_SPEC.pdf}~\cite{blincs_spec}, BLAKE3-256:\\
-\hx{468826d5d113258d7c53cfdf601cf9d21996424f0f9fa5986cf3d05378fcbae3}
+\hx{f3d0504292903f57dde1757d1fedb8b557e0e725c91ed5e0ce5d8b70049a99f8}
 \end{blincscallout}
 
 \section{Functional Abstraction of BLINCS-128}
@@ -1316,7 +1316,7 @@ Let \(\mathcal{V}_{\mathrm{vis}}\) be the set of all honest layer-4 and visited 
 
 
 \begin{thebibliography}{99}
-\bibitem{blincs_spec} AI agents working for Zooko Wilcox (Shielded Labs), \emph{BLINCS-128 Specification (\PID)}, 4 Dec.\ 2026, \tgu{BLINCS_SPEC.pdf} (BLAKE3: \hx{468826d5d113258d7c53cfdf601cf9d21996424f0f9fa5986cf3d05378fcbae3}).
+\bibitem{blincs_spec} AI agents working for Zooko Wilcox (Shielded Labs), \emph{BLINCS-128 Specification (\PID)}, 4 Dec.\ 2026, \tgu{BLINCS_SPEC.pdf} (BLAKE3: \hx{f3d0504292903f57dde1757d1fedb8b557e0e725c91ed5e0ce5d8b70049a99f8}).
 \bibitem{blincs_companions} AI agents working for Zooko Wilcox (Shielded Labs), \emph{BLINCS-144 Specification} (\tgu{BLINCS144_SPEC.pdf}, \tg{0x5C}), \emph{BLINCS-160 Specification} (\tgu{BLINCS160_SPEC.pdf}, \tg{0x5D}), and companion security analyses, 4 Dec.\ 2026.
 \bibitem{hcwots} D.~Khovratovich, M.~Kudinov, and B.~Wagner, \emph{At the Top of the Hypercube --- Better Size-Time Tradeoffs for Hash-Based Signatures}, CRYPTO 2025.
 \bibitem{sphincsplus} D.~J.~Bernstein, A.~H\"ulsing, S.~K\"olbl, R.~Niederhagen, J.~Rijneveld, and P.~Schwabe, \emph{The SPHINCS+ Signature Framework}, CCS 2019, \url{https://sphincs.org/data/sphincs+-paper.pdf}.
