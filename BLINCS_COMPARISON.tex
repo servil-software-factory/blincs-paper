@@ -31,10 +31,10 @@
 \textbf{BLINCS-128} is a stateless post-quantum signature scheme whose security rests on a single primitive: targeted, keyed calls to one cryptographic hash compression function. Fifty years of open cryptanalysis have made hash compression functions among the strongest and best-understood primitives in cryptography. BLINCS-128 targets 128-bit classical security on that foundation alone, backed by formal proofs in the standard model, the ideal-compression model, and the adaptive quantum random-oracle model.
 
 \medskip
-\noindent\textbf{\sffamily Engineered for production security.} Signing keeps no state, so keys can be backed up, restored, and replicated without reconstructing a one-time-key counter. Each key is budgeted for ten billion total signatures across replicas---one every second for three centuries---and degrades smoothly rather than failing catastrophically if that budget is exceeded. Message hashing is hedged and randomized, and signers can verify signatures before release.
+\noindent\textbf{\sffamily Engineered for production security.} Signing keeps no state, so keys can be backed up, restored, and replicated without reconstructing a one-time-key counter. Each key is budgeted for ten billion total signatures across replicas and degrades smoothly rather than failing catastrophically if that budget is exceeded. Message hashing is hedged and randomized, and signers can verify signatures before release.
 
 \medskip
-\noindent\textbf{\sffamily Engineered for performance.} Verification speed matches or beats lattice-based signatures. Signatures are compact for a stateless hash-based scheme, the verifier is well-engineered to fit into Cortex-M chips, and its modeled binary-field R1CS hash core uses less than a tenth the constraints of standardized SLH-DSA-128s.
+\noindent\textbf{\sffamily Engineered for performance.} Verification speed matches or beats lattice-based signatures. Signatures are compact for a stateless hash-based scheme, the verifier is well-engineered to fit into Cortex-M chips, and its modeled binary-field R1CS hash core uses less than a tenth the constraints of SLH-DSA-128s.
 \end{blincsabstract}
 
 % ---- Table 1: Clean Full-Width Scorecard ----
