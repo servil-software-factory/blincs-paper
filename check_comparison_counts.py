@@ -397,9 +397,13 @@ def main():
     #   05 H_SUBSET=2+30+32=64 B; 06/07=16+16=32 B; 08/09/0A=16+16+16=48 B.
     # 0x5C (n=20 B): 01=16 B; 03=2+22+40+32+32=128 B; 0B=2+14+20=36 B; 04=2+30+32+32=96 B;
     #   05 H_SUBSET=2+30+32=64 B; 06/07=16+20=36 B; 08/09/0A=16+20+20=56 B.
+    # 0x5B (n=16 B): 01=16 B; 03=2+30+32+32+32=128 B; 0B=2+14+16=32 B; 04=2+30+32+32=96 B;
+    #   05 H_SUBSET=2+30+32=64 B; 06/07=16+16=32 B; 08/09/0A=16+16+16=48 B.
+    # 0x5C (n=20 B): 01=16 B; 03=2+22+40+32+32=128 B; 0B=2+14+20=36 B; 04=2+30+32+32=96 B;
+    #   05 H_SUBSET=2+30+32=64 B; 06/07=16+20=36 B; 08/09/0A=16+20+20=56 B.
     # 0x5D (n=24 B): 01=16 B; 03=2+14+48+32+32=128 B; 0B=2+14+24=40 B; 04=2+30+32+32=96 B;
     #   05 H_SUBSET=2+30+32=64 B; 06/07=16+24=40 B; 08/09/0A=16+24+24=64 B.
-    assert (2 + 30 + 32 + 32 + 32, 2 + 30 + 32, 16 + 16, 16 + 16 + 16) == (128, 64, 32, 48)
+    assert (2 + 30 + 32 + 32 + 32, 2 + 14 + 16, 2 + 30 + 32, 16 + 16, 16 + 16 + 16) == (128, 32, 64, 32, 48)
     assert (2 + 22 + 40 + 32 + 32, 2 + 14 + 20, 2 + 30 + 32, 16 + 20, 16 + 20 + 20) == (128, 36, 64, 36, 56)
     assert (16, 2 + 14 + 48 + 32 + 32, 2 + 14 + 24, 2 + 30 + 32 + 32) == (16, 128, 40, 96)
     assert (2 + 30 + 32, 16 + 24, 16 + 24 + 24) == (64, 40, 64)
@@ -407,9 +411,9 @@ def main():
     assert (b3_comps(96), b3_comps(128)) == (2, 2)
     c_m64 = b3_comps(64)
     assert c_m64 == 1
-    pre5b_sign = b3_comps(128) + c_m64 + b3_comps(96) + c_m64 + b3_comps(64)  # 7
-    pre5b_ver = b3_comps(96) + c_m64 + b3_comps(64)  # 4 (KDF_MSG=2 + H_MSG=1 + H_SUBSET=1)
-    assert (pre5b_sign, pre5b_ver) == (7, 4)
+    pre5b_sign = b3_comps(32) + b3_comps(128) + c_m64 + b3_comps(96) + c_m64 + b3_comps(64)  # 8 (+KDF_VK)
+    pre5b_ver = b3_comps(32) + b3_comps(96) + c_m64 + b3_comps(64)  # 5 (KDF_VK=1 + KDF_MSG=2 + H_MSG=1 + H_SUBSET=1)
+    assert (pre5b_sign, pre5b_ver) == (8, 5)
 
     wots5b_leaf = 18 + 36 * 15 + 35
     kg5b = (1 << 14) * wots5b_leaf + ((1 << 14) - 1)
@@ -422,7 +426,7 @@ def main():
     sign5b_3p = sign5b_2p + ver5b
     unc5b = pre5b_sign + fors5b + low5b + kg5b
     assert (wots5b_leaf, fors5b, kg5b, ver5b, sign5b_2p, sign5b_3p, unc5b) == (
-        593, 122879, 9732095, 1233, 427992, 429225, 10159105
+        593, 122879, 9732095, 1234, 427993, 429227, 10159106
     )
 
     pre5c_sign = b3_comps(36) + b3_comps(128) + c_m64 + b3_comps(96) + c_m64 + b3_comps(64)  # 8 (+KDF_VK)
@@ -460,7 +464,7 @@ def main():
         857, 163839, 14057471, 1875, 604532, 606407, 14660610
     )
     assert round((sign5c_2p / sign5b_2p - 1) * 100, 1) == 20.6 and round((sign5d_2p / sign5b_2p - 1) * 100, 1) == 41.2
-    assert round((ver5c / ver5b - 1) * 100, 1) == 25.9 and round((ver5d / ver5b - 1) * 100, 1) == 52.1
+    assert round((ver5c / ver5b - 1) * 100, 1) == 25.8 and round((ver5d / ver5b - 1) * 100, 1) == 51.9
     assert round((ver5c + 17406) / (ver5b + 17406) * 100 - 100, 1) == 1.7
     assert round((ver5d + 17406) / (ver5b + 17406) * 100 - 100, 1) == 3.4
     print(f"BLINCS-128 0x5B: Sig={sig5b} KG={kg5b:,} Sign2p={sign5b_2p:,} Ver={ver5b} Q_bits={q5b_bits}")
@@ -566,7 +570,7 @@ def main():
     assert round(c_s2 / 1e6, 1) == 86.4 and round(c_sk / 1e6, 1) == 148.0 and round(c_hss / 1e6, 1) == 376.1
     assert (round(c5c / c5b, 2), round(c5d / c5b, 2), round(c_bon_mid / c5b, 2), round(c_sb / c5b, 2),
             round(c_bon_raw / c5b, 2), round(c_s2 / c5b, 2), round(c_sk / c5b, 2),
-            round(c_hss / c5b, 2)) == (1.26, 1.52, 1.88, 3.34, 3.60, 6.80, 11.66, 29.62)
+            round(c_hss / c5b, 2)) == (1.26, 1.52, 1.87, 3.34, 3.60, 6.80, 11.65, 29.60)
     assert round(c_bon_mid / c5c, 2) == 1.49 and round(c_sb / c5c, 2) == 2.66 and round(c_s2 / c5c, 2) == 5.40
     assert round(c_bon_mid / c5d, 2) == 1.23 and round(c_sb / c5d, 2) == 2.20 and round(c_s2 / c5d, 2) == 4.47
     assert round(float(ver_sb_mean) / ver5d, 2) == 1.29 and round(float(cac_sb_full) / sign5d_2p, 2) == 3.29
@@ -673,7 +677,7 @@ def main():
     # Exact FORS saving breakdown: 49,140 (1-comp binary FORS parent) + 24,576 (PRF_PAIR) - 7 (11 H_COMMIT_NODE vs 4-comp T_k)
     assert 12 * 4095 == 49140 and 12 * (4096 - 2048) == 24576 and (49140 + 24576 - (11 - tk_q)) == 73709
     non_fors_offset = (fors_q - fors5b) - (scac_q - sign5b_2p)
-    assert abs(float(non_fors_offset) - 11960.1) < 0.2
+    assert abs(float(non_fors_offset) - 11961.1) < 0.2
     assert (16 + 12 * 16 * 13 + 5 * 35 * 16 + 42 * 16, ver_q_p) == (5984, 2990)
     assert abs(float(scac_q) - 489740.9) < 0.2 and abs(float(ver_q_m) - 1775.6) < 0.2
     assert (32 + 16 * 16 * 13 + 7 * 36 * 16 + 66 * 16, 16 * (2048 + 4096 + 4095) + 15 + 6 * (512 * 593 + 511),
@@ -908,12 +912,12 @@ def main():
         for tok, exp_us in expA:
             got_us, tol = parse_val_us(tok)
             assert abs(got_us - exp_us) <= tol, f"Panel A host {idx} {tok}: {got_us} vs {exp_us} (tol {tol})"
-        # Panel B: B-5B 1M, Bon R 1M, SLH-s 1M, ML-DSA 1M, FAEST 1M, B-5B 16M, Bon C/R 16M, SLH-s 16M, ML-DSA 16M, FAEST 16M
-        bon_cr16 = rowB[7].split("/")
-        assert len(bon_cr16) == 2
+        # Panel B: B-5B 1M, Bon R 1M, SLH-s 1M, ML-DSA 1M, FAEST 1M, B-5B 16M, Bon R/C 16M, SLH-s 16M, ML-DSA 16M, FAEST 16M
+        bon_rc16 = rowB[7].split("/")
+        assert len(bon_rc16) == 2
         expB = [
             (rowB[1], h[11]), (rowB[2], h[12]), (rowB[3], slh128s_1m[idx]), (rowB[4], h[13]), (rowB[5], h[14]),
-            (rowB[6], h[15] * 1e3), (bon_cr16[0], h[16] * 1e3), (bon_cr16[1], h[17] * 1e3),
+            (rowB[6], h[15] * 1e3), (bon_rc16[0], h[17] * 1e3), (bon_rc16[1], h[16] * 1e3),
             (rowB[8], slh128s_16m[idx] * 1e3), (rowB[9], h[18] * 1e3), (rowB[10], faest_16m[idx] * 1e3),
         ]
         for tok, exp_us in expB:

@@ -447,6 +447,6 @@ if __name__ == "__main__":
     ub_110 = avg_itsr_u1_exact(Q_CAP, F(11, 10 * M_BINS), 55, True)
     check(lb_cov < ub_110, f"Biased-router counterexample violated upper bound: {float(lb_cov)} >= {float(ub_110)}")
     tex_src = open("BLINCS_SECURITY_REDUCTION.tex").read()
-    check(", 131.55 (domination bound)" in tex_src, f"Missing certified 1.10*2^-42 cell 131.55 in BLINCS_SECURITY_REDUCTION.tex")
+    check("1.10 \\cdot 2^{-42}$ & 131.55 & Routing-bias domination" in tex_src, f"Missing certified 1.10*2^-42 cell 131.55 in BLINCS_SECURITY_REDUCTION.tex")
 
     print("\nALL BLINCS-128 (PID = 0x5B, q_s = 10^12) EXACT-RATIONAL SECURITY CERTIFICATES & TABLE REGRESSIONS PASSED.")
