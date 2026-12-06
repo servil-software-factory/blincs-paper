@@ -3,7 +3,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Minimal self-contained standard BLAKE3 (v2021-11-02) supporting hash, keyed_hash (any outlen <= 64), and derive_key. */
+/* Minimal self-contained standard BLAKE3 (v2021-11-02) supporting hash, keyed_hash (any outlen <= 64), and derive_key.
+ * Note: gen_kat.c is a deterministic KAT generator and conformance test driver, not a production RNG or key-management library. */
+static uint64_t g_b3_compress_calls = 0;
+
 static const uint32_t B3_IV[8] = {
     0x6A09E667u, 0xBB67AE85u, 0x3C6EF372u, 0xA54FF53Au,
     0x510E527Fu, 0x9B05688Cu, 0x1F83D9ABu, 0x5BE0CD19u
@@ -32,6 +35,7 @@ static inline void g_fn(uint32_t s[16], int a, int b, int c, int d, uint32_t mx,
 static void b3_compress(const uint32_t cv[8], const uint32_t m_in[16],
                         uint64_t counter, uint32_t block_len, uint32_t flags,
                         uint32_t out[16]) {
+    g_b3_compress_calls++;
     uint32_t s[16] = {
         cv[0], cv[1], cv[2], cv[3], cv[4], cv[5], cv[6], cv[7],
         B3_IV[0], B3_IV[1], B3_IV[2], B3_IV[3],
@@ -342,18 +346,23 @@ static void suite_init(Suite *st, int mode) {
             st->Q[m][s] = acc;
         }
     }
-    /* Verify |S_{L,w,S}| >= 2^(8*nB) and every T[L-1][s] and Q[0..L-2][s] fits in 8*nB bits! */
+    /* Verify |S_{L,w,S}| >= 2^(8*nB) and every T[L-1][s] and Q[0..L-2][s] fits in 8*nB bits (and < 2^127 for 0x5F). */
     U224 two_n = u224_zero();
     two_n.w[st->nB / 4] = 1u;
+    U224 cap_row = two_n;
+    if (st->pid == 0x5Fu) {
+        cap_row = u224_zero();
+        cap_row.w[3] = 0x80000000u; /* 2^127 */
+    }
     if (u224_lt(st->T[st->L][st->S_fix], two_n)) {
         fprintf(stderr, "FATAL slice size < 2^(8*nB)\n"); exit(1);
     }
     for (int s = 0; s <= st->S_fix; s++) {
-        if (!u224_lt(st->T[st->L - 1][s], two_n)) {
+        if (!u224_lt(st->T[st->L - 1][s], cap_row)) {
             fprintf(stderr, "FATAL T[L-1][%d] overflow\n", s); exit(1);
         }
         for (int m = 0; m < st->L - 1; m++) {
-            if (!u224_lt(st->Q[m][s], two_n)) {
+            if (!u224_lt(st->Q[m][s], cap_row)) {
                 fprintf(stderr, "FATAL Q[%d][%d] overflow\n", m, s); exit(1);
             }
         }
@@ -409,6 +418,9 @@ static void encode_hc_checked(const Suite *st, const uint8_t *y_bytes, int digit
                 old_prev = old_cur;
             }
         }
+    }
+    if (rem2 != 0 || !u224_eq(r2, u224_zero())) {
+        fprintf(stderr, "FATAL 1-row peel postcondition failed\n"); exit(1);
     }
 
     /* Method 3: SNARK prefix-sum Rank_Q(digits) == y */
@@ -657,6 +669,16 @@ static void build_sub_tree(const Suite *st, const uint32_t P[8], uint8_t lbyte, 
 static uint8_t g_top_leaves[16384][MAX_N];
 static uint8_t g_top_cache[16384][MAX_N];
 
+typedef struct {
+    uint8_t pid;
+    uint8_t v[48];
+    size_t v_len;
+    size_t handle_len; /* expected: 16383 * st->nB */
+    uint8_t (*nodes)[MAX_N];
+} TopCacheHandle;
+
+static TopCacheHandle g_top_cache_handle;
+
 static void keygen_internal(const Suite *st, const uint8_t S_b[32], const uint8_t *pk_seed,
                             uint8_t *v_out, uint8_t kv_out[32]) {
     uint32_t S[8], P[8];
@@ -690,6 +712,12 @@ static void keygen_internal(const Suite *st, const uint8_t S_b[32], const uint8_
     }
     memcpy(v_out, pk_seed, (size_t)st->nB);
     memcpy(v_out + st->nB, g_top_cache[1], (size_t)st->nB);
+    memset(&g_top_cache_handle, 0, sizeof(g_top_cache_handle));
+    g_top_cache_handle.pid = st->pid;
+    memcpy(g_top_cache_handle.v, v_out, st->v_len);
+    g_top_cache_handle.v_len = st->v_len;
+    g_top_cache_handle.handle_len = 16383u * (size_t)st->nB;
+    g_top_cache_handle.nodes = g_top_cache;
     if (st->has_kdf_vk) {
         uint8_t kv_in[40] = {0};
         kv_in[0] = st->pid; kv_in[1] = 0x0B;
@@ -734,6 +762,7 @@ static int verify_sig(const Suite *st, const uint8_t *v, size_t v_len,
     if (!v || !ctx32 || !sig || v_len != st->v_len || ctx_len != 32 || sig_len != st->sig_len) {
         return 0;
     }
+    uint64_t comps_before = g_b3_compress_calls;
     uint8_t P_b[32] = {0};
     memcpy(P_b, v, (size_t)st->nB);
     uint32_t P[8], Kv[8], K1[8];
@@ -856,12 +885,17 @@ static int verify_sig(const Suite *st, const uint8_t *v, size_t v_len,
         }
     }
     if (off != st->sig_len) return 0;
-    if (comps_out) {
-        uint64_t pre = (st->has_kdf_vk ? 4ULL : 3ULL) + b3_comps_u64(msglen);
-        uint64_t fors_c = (uint64_t)(st->k_fors * (1 + st->a_fors) + fold_call_count(st, st->k_fors + leaf_base));
-        uint64_t otk_c = (uint64_t)(st->d_layers * fold_call_count(st, st->L));
-        *comps_out = pre + fors_c + otk_c + (uint64_t)st->H_total + (uint64_t)v_steps_sum;
+    uint64_t measured_comps = g_b3_compress_calls - comps_before;
+    uint64_t pre = (st->has_kdf_vk ? 4ULL : 3ULL) + b3_comps_u64(msglen);
+    uint64_t fors_c = (uint64_t)(st->k_fors * (1 + st->a_fors) + fold_call_count(st, st->k_fors + leaf_base));
+    uint64_t otk_c = (uint64_t)(st->d_layers * fold_call_count(st, st->L));
+    uint64_t formula_comps = pre + fors_c + otk_c + (uint64_t)st->H_total + (uint64_t)v_steps_sum;
+    if (measured_comps != formula_comps) {
+        fprintf(stderr, "FATAL verify measured comps %llu != formula %llu\n",
+                (unsigned long long)measured_comps, (unsigned long long)formula_comps);
+        exit(1);
     }
+    if (comps_out) *comps_out = measured_comps;
     return memcmp(val, v + st->nB, (size_t)st->nB) == 0;
 }
 
@@ -897,10 +931,17 @@ typedef struct {
 
 static int sign_internal_mode(const Suite *st, const uint8_t S_b[32], const uint8_t *v,
                               const uint8_t opt_rand[32], const uint8_t ctx32[32],
-                              const uint8_t *msg, size_t msglen, int use_cache, SignTrace *tr) {
+                              const uint8_t *msg, size_t msglen, const TopCacheHandle *cache_opt, SignTrace *tr) {
     memset(tr, 0, sizeof(*tr));
-    if (use_cache && memcmp(g_top_cache[1], v + st->nB, (size_t)st->nB) != 0) {
-        return -1;
+    if (cache_opt) {
+        if (cache_opt->handle_len != 16383u * (size_t)st->nB ||
+            cache_opt->pid != st->pid ||
+            cache_opt->v_len != st->v_len ||
+            memcmp(cache_opt->v, v, st->v_len) != 0 ||
+            !cache_opt->nodes ||
+            memcmp(cache_opt->nodes[1], v + st->nB, (size_t)st->nB) != 0) {
+            return -1;
+        }
     }
     uint8_t P_b[32] = {0};
     memcpy(P_b, v, (size_t)st->nB);
@@ -1036,22 +1077,29 @@ static int sign_internal_mode(const Suite *st, const uint8_t S_b[32], const uint
     uint32_t k_top = (uint32_t)(tr->J >> (7 * (int)top_l));
     uint8_t *top_wots_dst = st->fors_soa ? (tr->sig + wots_base + (size_t)((int)top_l * st->L * st->nB)) : (tr->sig + off);
     uint8_t *top_sib_dst = st->fors_soa ? (tr->sig + sibs_off) : (tr->sig + off + (size_t)(st->L * st->nB));
-    if (use_cache) {
+    if (cache_opt) {
         wots_sign(st, S, P, top_l, k_top, tr->vals[top_l], top_wots_dst);
         wots_pk_and_sign(st, S, P, top_l, k_top ^ 1u, NULL, NULL, top_sib_dst);
         for (int h = 1; h < 14; h++) {
             uint32_t cidx = (1u << (14 - h)) + ((k_top >> h) ^ 1u);
-            memcpy(top_sib_dst + (size_t)(h * st->nB), g_top_cache[cidx], (size_t)st->nB);
+            memcpy(top_sib_dst + (size_t)(h * st->nB), cache_opt->nodes[cidx], (size_t)st->nB);
         }
-        memcpy(tr->vals[st->d_layers], g_top_cache[1], (size_t)st->nB);
+        memcpy(tr->vals[st->d_layers], cache_opt->nodes[1], (size_t)st->nB);
     } else {
         compute_top_auth_uncached(st, S, P, k_top, tr->vals[top_l], top_wots_dst,
                                   top_sib_dst, tr->vals[st->d_layers]);
+        if (memcmp(tr->vals[st->d_layers], v + st->nB, (size_t)st->nB) != 0) {
+            memset(tr->sig, 0, st->sig_len);
+            return -1;
+        }
     }
     off = st->fors_soa ? (sibs_off + (size_t)(14 * st->nB)) : (off + (size_t)((st->L + 14) * st->nB));
     if (off != st->sig_len) { fprintf(stderr, "FATAL off=%zu != %zu\n", off, st->sig_len); exit(1); }
     int ok = verify_sig(st, v, st->v_len, ctx32, 32, msg, msglen, tr->sig, st->sig_len, &tr->ver_total_comps);
-    if (!ok) { fprintf(stderr, "FATAL self-verify failed!\n"); exit(1); }
+    if (!ok) {
+        memset(tr->sig, 0, st->sig_len);
+        return -1;
+    }
     b3_hash_std(tr->sig, st->sig_len, tr->sig_b3);
     sha256_hash(tr->sig, st->sig_len, tr->sig_sha256);
     return 0;
@@ -1059,29 +1107,50 @@ static int sign_internal_mode(const Suite *st, const uint8_t S_b[32], const uint
 
 static int run_c_negative_checks(const Suite *st, const uint8_t S_b[32], const uint8_t *v,
                                  const uint8_t opt_rand[32], const uint8_t ctx32[32],
-                                 const uint8_t *msg, size_t msglen, const uint8_t *sig) {
+                                 const uint8_t *msg, size_t msglen, const SignTrace *tr) {
+    const uint8_t *sig = tr->sig;
     int count = 0;
-    uint8_t ext[MAX_SIG + 1];
+    uint8_t ext[MAX_SIG + 1], v_ext[49] = {0}, ctx_ext[33] = {0};
     memcpy(ext, sig, st->sig_len); ext[st->sig_len] = 0;
+    memcpy(v_ext, v, st->v_len);
+    memcpy(ctx_ext, ctx32, 32);
+    /* 6 length-mismatch checks (short/long sig, v, ctx32) */
     if (verify_sig(st, v, st->v_len, ctx32, 32, msg, msglen, sig, st->sig_len - 1, NULL) != 0) exit(2);
     count++;
     if (verify_sig(st, v, st->v_len, ctx32, 32, msg, msglen, ext, st->sig_len + 1, NULL) != 0) exit(2);
     count++;
-    size_t fors_off = st->has_kj ? (size_t)(32 + st->nB) : 32u;
-    size_t ht0_off = fors_off + (size_t)(st->k_fors * (st->a_fors + 1) * st->nB);
-    size_t ht_top_off = st->fors_soa
-        ? (ht0_off + (size_t)((st->d_layers - 1) * st->L * st->nB))
-        : (st->sig_len - (size_t)((st->L + 14) * st->nB));
-    size_t flip_offs[6] = {0, 32, fors_off + (size_t)st->nB, ht0_off, ht_top_off, st->sig_len - 1};
-    for (int i = 0; i < 6; i++) {
-        uint8_t bad[MAX_SIG]; memcpy(bad, sig, st->sig_len); bad[flip_offs[i]] ^= 1u;
-        if (verify_sig(st, v, st->v_len, ctx32, 32, msg, msglen, bad, st->sig_len, NULL) != 0) exit(2);
-        count++;
-    }
     if (verify_sig(st, v, st->v_len - 1, ctx32, 32, msg, msglen, sig, st->sig_len, NULL) != 0) exit(2);
+    count++;
+    if (verify_sig(st, v_ext, st->v_len + 1, ctx32, 32, msg, msglen, sig, st->sig_len, NULL) != 0) exit(2);
     count++;
     if (verify_sig(st, v, st->v_len, ctx32, 31, msg, msglen, sig, st->sig_len, NULL) != 0) exit(2);
     count++;
+    if (verify_sig(st, v, st->v_len, ctx_ext, 33, msg, msglen, sig, st->sig_len, NULL) != 0) exit(2);
+    count++;
+    /* Wire-section single-bit mutations: all 13 normative offsets for 0x5F, 6 representative offsets for legacy modes */
+    if (st->pid == 0x5Fu) {
+        static const size_t flip_0x5f[13] = {
+            0, 32, 272, 288, 2832, 2848, 3616, 4384, 5152, 5920, 6032, 6144, 6479
+        };
+        for (int i = 0; i < 13; i++) {
+            uint8_t bad[MAX_SIG]; memcpy(bad, sig, st->sig_len); bad[flip_0x5f[i]] ^= 1u;
+            if (verify_sig(st, v, st->v_len, ctx32, 32, msg, msglen, bad, st->sig_len, NULL) != 0) exit(2);
+            count++;
+        }
+    } else {
+        size_t fors_off = st->has_kj ? (size_t)(32 + st->nB) : 32u;
+        size_t ht0_off = fors_off + (size_t)(st->k_fors * (st->a_fors + 1) * st->nB);
+        size_t ht_top_off = st->fors_soa
+            ? (ht0_off + (size_t)((st->d_layers - 1) * st->L * st->nB))
+            : (st->sig_len - (size_t)((st->L + 14) * st->nB));
+        size_t flip_offs[6] = {0, 32, fors_off + (size_t)st->nB, ht0_off, ht_top_off, st->sig_len - 1};
+        for (int i = 0; i < 6; i++) {
+            uint8_t bad[MAX_SIG]; memcpy(bad, sig, st->sig_len); bad[flip_offs[i]] ^= 1u;
+            if (verify_sig(st, v, st->v_len, ctx32, 32, msg, msglen, bad, st->sig_len, NULL) != 0) exit(2);
+            count++;
+        }
+    }
+    /* 3 key/context mutations + 1 message mutation */
     uint8_t bctx[32]; memcpy(bctx, ctx32, 32); bctx[0] ^= 1u;
     if (verify_sig(st, v, st->v_len, bctx, 32, msg, msglen, sig, st->sig_len, NULL) != 0) exit(2);
     count++;
@@ -1097,12 +1166,31 @@ static int run_c_negative_checks(const Suite *st, const uint8_t S_b[32], const u
     else { memcpy(bm, msg, msglen); bm[0] ^= 1u; if (verify_sig(st, v, st->v_len, ctx32, 32, bm, msglen, sig, st->sig_len, NULL) != 0) exit(2); }
     count++;
     free(bm);
-    /* Direct cache stored-root mismatch abort check (Table 4 / Algorithm 3) */
+    /* 5 cache-handle negative checks (Table 5 / Algorithm 3): length, PID, (v) binding, stored root, and corrupt used interior sibling with unchanged root */
     SignTrace tr_bad;
+    TopCacheHandle bad_h = g_top_cache_handle;
+    bad_h.handle_len -= (size_t)st->nB;
+    if (sign_internal_mode(st, S_b, v, opt_rand, ctx32, msg, msglen, &bad_h, &tr_bad) == 0) exit(2);
+    count++;
+    bad_h = g_top_cache_handle;
+    bad_h.pid ^= 1u;
+    if (sign_internal_mode(st, S_b, v, opt_rand, ctx32, msg, msglen, &bad_h, &tr_bad) == 0) exit(2);
+    count++;
+    bad_h = g_top_cache_handle;
+    bad_h.v[0] ^= 1u; /* wrong pk_seed with matching root */
+    if (sign_internal_mode(st, S_b, v, opt_rand, ctx32, msg, msglen, &bad_h, &tr_bad) == 0) exit(2);
+    count++;
     g_top_cache[1][0] ^= 1u;
-    int rc_bad = sign_internal_mode(st, S_b, v, opt_rand, ctx32, msg, msglen, 1, &tr_bad);
+    int rc_root = sign_internal_mode(st, S_b, v, opt_rand, ctx32, msg, msglen, &g_top_cache_handle, &tr_bad);
     g_top_cache[1][0] ^= 1u;
-    if (rc_bad == 0) { fprintf(stderr, "FATAL corrupted cache root accepted!\n"); exit(2); }
+    if (rc_root == 0) { fprintf(stderr, "FATAL corrupted cache root accepted!\n"); exit(2); }
+    count++;
+    uint32_t k_top = (uint32_t)(tr->J >> (7 * (st->d_layers - 1)));
+    uint32_t used_interior_idx = (1u << 13) + ((k_top >> 1) ^ 1u); /* h=1 used interior sibling, root unchanged */
+    g_top_cache[used_interior_idx][0] ^= 1u;
+    int rc_sib = sign_internal_mode(st, S_b, v, opt_rand, ctx32, msg, msglen, &g_top_cache_handle, &tr_bad);
+    g_top_cache[used_interior_idx][0] ^= 1u;
+    if (rc_sib == 0) { fprintf(stderr, "FATAL corrupted interior cache sibling accepted!\n"); exit(2); }
     count++;
     return count;
 }
@@ -1111,17 +1199,17 @@ static int sign_internal_checked(const Suite *st, const uint8_t S_b[32], const u
                                  const uint8_t opt_rand[32], const uint8_t ctx32[32],
                                  const uint8_t *msg, size_t msglen, SignTrace *tr) {
     SignTrace tr_uncached;
-    if (sign_internal_mode(st, S_b, v, opt_rand, ctx32, msg, msglen, 1, tr) != 0) {
+    if (sign_internal_mode(st, S_b, v, opt_rand, ctx32, msg, msglen, &g_top_cache_handle, tr) != 0) {
         fprintf(stderr, "FATAL cached sign failed!\n"); exit(1);
     }
-    if (sign_internal_mode(st, S_b, v, opt_rand, ctx32, msg, msglen, 0, &tr_uncached) != 0) {
+    if (sign_internal_mode(st, S_b, v, opt_rand, ctx32, msg, msglen, NULL, &tr_uncached) != 0) {
         fprintf(stderr, "FATAL uncached sign failed!\n"); exit(1);
     }
     if (memcmp(tr->sig, tr_uncached.sig, st->sig_len) != 0 ||
         memcmp(tr->vals[st->d_layers], tr_uncached.vals[st->d_layers], (size_t)st->nB) != 0) {
         fprintf(stderr, "FATAL cached vs uncached mismatch!\n"); exit(1);
     }
-    return run_c_negative_checks(st, S_b, v, opt_rand, ctx32, msg, msglen, tr->sig);
+    return run_c_negative_checks(st, S_b, v, opt_rand, ctx32, msg, msglen, tr);
 }
 
 static void print_hex(FILE *f, const uint8_t *b, size_t n) {
@@ -1422,10 +1510,7 @@ static int generate_suite_json(int mode, const char *outpath) {
 
 int main(int argc, char **argv) {
     if (argc == 1) {
-        if (generate_suite_json(6, "blincs_0x5f_kat.json") != 0) return 1;
-        if (generate_suite_json(4, "blincs144_0x5c_kat.json") != 0) return 1;
-        if (generate_suite_json(5, "blincs160_0x5d_kat.json") != 0) return 1;
-        return 0;
+        return generate_suite_json(6, "blincs_0x5f_kat.json");
     }
     if (argc == 3 && strcmp(argv[1], "--0x58") == 0) return generate_suite_json(0, argv[2]);
     if (argc == 3 && strcmp(argv[1], "--0x59") == 0) return generate_suite_json(1, argv[2]);

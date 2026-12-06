@@ -8,9 +8,16 @@ Certifies in exact Python Fractions (zero floating-point rounding):
   - Section 4.1: exact single-user averaged-ITSR floor A_{1, alpha} and exact cumulative-Poissonization
     multi-user averaged-ITSR floor A_{U, 2^-35} up to U = 2^40, plus routing-bias & overuse floors,
   - Section 4.3: Theorem 2 direct ideal-compression classical ledger (64 B and 1 MiB, q_c = 2^64..2^126),
-  - Section 5.3: Theorem 5 adaptive multi-user compression-QROM sharp & 3-term summary bounds,
-  - Appendix C: Theorem C.1 adaptive multi-user corruptions sharp & 3-term summary bounds,
+  - Section 5.3: Theorem 5 adaptive multi-user compression-QROM sharp & 3-term summary bounds + relocation ratio,
+  - Appendix B / D.2: full-budget EO ledger point & classical AI-ROM single-point check,
+  - Appendix C: Theorem C.1 adaptive multi-user corruptions sharp bound (dominated by the same 3-term summary),
   - Appendix D: Theorem D.3 single-user AI-QROM sample evaluations (S_adv = 2^40, 2^50, 2^60).
+
+Certificate boundary (artifact manifest):
+  - This script certifies closed-form rational upper enclosures for the formulas listed above; it does NOT
+    independently verify wire-format conformance, HC8 unranking cardinality, or BLAKE3 KATs (see
+    `verify_blincs128_0x5f_math.py` + `gen_kat.c`), nor proof-only theorems (Theorem 1, Appendix B.2/B.3,
+    Proposition 3 thresholds, and Section 5.4).
 """
 from fractions import Fraction as F
 from functools import cache
@@ -321,17 +328,8 @@ def thm_c1_sharp(U: int, n_val: int, s: int, Q: int, cm: int) -> F:
     return min(F(1), a + (sqrt_up(min(F(1), L + b)) + e0) ** 2)
 
 
-def thm_c1_short(U: int, n_val: int, s: int, Q: int, cm: int) -> F:
-    q = Q + V_BASE + cm
-    q0 = Q + 4 + cm
-    R = 3 * U + s * (2 * cm + 3)
-    A_U = avg_itsr_multi_user(U, n_val)
-    return min(
-        F(1),
-        F(comb(U, 2) + 10 * q * q, N)
-        + 5 * q * q * A_U
-        + F(2 * R * R + 64 * q0 * q0 * R + 110 * R * R * Q, D),
-    )
+# Theorem C.1 shares the identical 3-term summary upper bound `thm5_short` (via the
+# tighter algebraic check `7/6 * 4 * 5/3 + 56 <= 64` verified in section 0b below).
 
 
 def ai_qrom_single(S_adv: int, n_val: int, s: int, Q: int, cm: int) -> F:
@@ -392,8 +390,9 @@ if __name__ == "__main__":
     check(q2_exact == 1138126292123647, "q_2 exact")
     check(q2_exact < q3_fors + q3_wots + q_fors_nodes + (FOLD3_OTK + 1) * N_wots, "Thm 1 q_2 upper bound")
     q2_bits = exact_floor_neg_log2_x100(F(1, q2_exact))
-    check(q2_bits == 5001, "floor(100*log2(q_2)) == 5001 (~50.016 -> 50.02 nearest hundredth)")
-    print(f"Theorem 1 virtual-structure size q_2 = {q2_exact} (floor 2^{fmt_x100(q2_bits)}, nearest 2^50.02)")
+    check(q2_bits == 5001, "floor(100*log2(q_2)) == 5001")
+    check(q2_exact ** 200 > (1 << 10003) and q2_exact ** 200 < (1 << 10005), "nearest-hundredth check: 50.015 < log2(q_2) < 50.025 (2^50.02)")
+    print(f"Theorem 1 virtual-structure size q_2 = {q2_exact} (floor 2^{fmt_x100(q2_bits)}, certified nearest 2^50.02)")
 
     print("\n=== Section 4.1: Exact-Rational Averaged-ITSR Occupancy Floors (q_s = 10^10) ===")
     expected_occ = [
@@ -464,11 +463,10 @@ if __name__ == "__main__":
         check(sh <= st, f"Thm 5 short < sharp at {U},{Q},{cm}")
         check(exact_floor_neg_log2_x100(sh) == esh, f"Table 4 sharp mismatch at {U},{Q},{cm}")
         check(exact_floor_neg_log2_x100(st) == est, f"Table 4 summary mismatch at {U},{Q},{cm}")
-        ch, ct = thm_c1_sharp(U, n_val, s_tot, Q, cm), thm_c1_short(U, n_val, s_tot, Q, cm)
-        check(ch <= ct, f"Thm C.1 short < sharp at {U},{Q},{cm}")
+        ch = thm_c1_sharp(U, n_val, s_tot, Q, cm)
+        check(sh <= ch <= st, f"Expected Thm5_sharp <= ThmC1_sharp <= shared_summary at {U},{Q},{cm}")
         check(exact_floor_neg_log2_x100(ch) == esh, f"Thm C.1 sharp differs from Table 4 at {U},{Q},{cm}")
-        check(exact_floor_neg_log2_x100(ct) == est, f"Thm C.1 summary differs from Table 4 at {U},{Q},{cm}")
-        print(f"  U={U:>13} s={U}*10^10 Q={Q:>20} c={cm:>5}  Thm5 {fmt_prob(sh):>11}/{fmt_prob(st):>11}  Corr {fmt_prob(ch):>11}/{fmt_prob(ct):>11}")
+        print(f"  U={U:>13} s={U}*10^10 Q={Q:>20} c={cm:>5}  Thm5 {fmt_prob(sh):>11}/{fmt_prob(st):>11}  Corr {fmt_prob(ch):>11}")
 
     print("\n=== Appendix D: Theorem D.3 AI-QROM Ledger (U=1, n=s=10^10, Q=2^40, c_max=1) ===")
     for S_adv, eai in [(1 << 40, 3616), (1 << 50, 2617), (1 << 60, 1617)]:
@@ -511,8 +509,8 @@ if __name__ == "__main__":
     check(sqrt_QD40_exact * sqrt_QD40_exact == F(Q40, D), "Q40/D exact square root check")
     e0_hi = 2 * s40 * 7 * sqrt_QD40_exact + 2 * q0_40 * sqrt_up(F(R_priv40, D))
     e0_lo = 2 * s40 * 7 * sqrt_QD40_exact
-    check(e0_lo * e0_lo > (F(25, 10000) ** 2) * (L40 + b40), "e0/sqrt(L+b) lower bound < 0.25%")
-    check(e0_hi * e0_hi < (F(29, 10000) ** 2) * (L40_lo + b40), "e0/sqrt(L+b) upper bound > 0.29%")
+    check(e0_lo * e0_lo > (F(25, 10000) ** 2) * (L40 + b40), "e0/sqrt(L+b) lower bound failed (must exceed 0.25%)")
+    check(e0_hi * e0_hi < (F(29, 10000) ** 2) * (L40_lo + b40), "e0/sqrt(L+b) upper bound failed (must stay below 0.29%)")
     sum256_40 = F(2 * R_res40 * R_res40 + 64 * q0_40 * q0_40 * R_res40 + 110 * R_res40 * R_res40 * Q40, D)
     sum_ratio = sum256_40 / F(10 * q40 * q40, N)
     check(F(85, 1000000) < sum_ratio < F(93, 1000000), f"Expected ~8.9e-5 summary ratio, got {float(sum_ratio):.3e}")

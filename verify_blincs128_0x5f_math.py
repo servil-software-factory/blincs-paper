@@ -26,6 +26,7 @@ Independently checks (zero shared code with gen_kat.c):
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import re
@@ -262,7 +263,7 @@ def unrank_hc8(T, y: bytes) -> list[int]:
 
 
 def peel_unrank_1row(row47: list[int], y: bytes) -> list[int]:
-    """Fail-closed 1-row MCU peel decoder (1,744 B RAM + 32 B temporaries)."""
+    """Fail-closed 1-row MCU peel decoder (1,744 B RAM + 32 B temporaries; Alg. 1 steps 3-4)."""
     if len(y) != N_BYTES:
         raise ValueError("target must be 16 bytes")
     if len(row47) != SIGMA + 1:
@@ -271,7 +272,8 @@ def peel_unrank_1row(row47: list[int], y: bytes) -> list[int]:
     r = int.from_bytes(y, "little")
     s_rem = SIGMA
     digits: list[int] = []
-    for c in range(L_CHAINS - 1):
+    for c in range(L_CHAINS):
+        m = L_CHAINS - 1 - c
         for g in range(min(MAX_DIGIT, s_rem) + 1):
             cnt = row[s_rem - g]
             if r < cnt:
@@ -281,18 +283,20 @@ def peel_unrank_1row(row47: list[int], y: bytes) -> list[int]:
             r -= cnt
         else:
             raise ValueError("1-row peel scan exhausted")
-        prev = 0
-        for s in range(s_rem + 1):
-            old = row[s]
-            inter = old + (row[s - W_HC] if s >= W_HC else 0)
-            assert inter < (1 << 127), "1-row peel intermediate exceeded 127 bits"
-            val = inter - prev
-            assert val >= 0, "1-row peel underflow"
-            row[s] = val
-            prev = old
-    if r != 0 or not (0 <= s_rem < W_HC) or len(digits) != L_CHAINS - 1:
-        raise ValueError("1-row peel final digit invalid")
-    digits.append(s_rem)
+        if m > 0:
+            prev = 0
+            for s in range(s_rem + 1):
+                old = row[s]
+                inter = old + (row[s - W_HC] if s >= W_HC else 0)
+                if inter >= (1 << 127):
+                    raise ValueError("1-row peel intermediate exceeded 127 bits")
+                val = inter - prev
+                if val < 0:
+                    raise ValueError("1-row peel underflow")
+                row[s] = val
+                prev = old
+    if r != 0 or s_rem != 0 or len(digits) != L_CHAINS:
+        raise ValueError("1-row peel post-condition failed")
     assert sum(digits) == SIGMA
     return digits
 
@@ -372,18 +376,122 @@ def fold_ternary(P: bytes, tag: int, a_byte: int, idx: int, nodes: list[bytes]) 
     return cur[0]
 
 
-def wots_leaf_pk_from_S(S: bytes, P: bytes, layer: int, key_idx: int) -> bytes:
-    """Independent signer-side WOTS leaf PK computation (exercising 01, 07, 08)."""
+def wots_leaf_pk_from_S(S: bytes, P: bytes, layer: int, key_idx: int,
+                        digits_opt: list[int] | None = None) -> tuple[bytes, bytes | None]:
+    """Independent signer-side WOTS leaf PK computation (exercising 01, 07, 08),
+    optionally capturing the 768 B active signature cut states when digits_opt is given."""
     endpoints: list[bytes] = []
+    sig_parts: list[bytes] = []
     for pair in range(L_CHAINS // 2):
         raw = b3_keyed(S, hdr16(0x01, layer, 1, key_idx, pair), 32)
         for half in (0, 1):
             c = 2 * pair + half
             z = raw[16 * half : 16 * (half + 1)]
+            cut = (MAX_DIGIT - digits_opt[c]) if digits_opt is not None else -1
+            if cut == 0:
+                sig_parts.append(z)
             for p in range(MAX_DIGIT):
                 z = b3_keyed(P, hdr16(0x07, layer, c, key_idx, p) + z, N_BYTES)
+                if p + 1 == cut:
+                    sig_parts.append(z)
             endpoints.append(z)
-    return fold_ternary(P, 0x08, layer, key_idx, endpoints)
+    pk = fold_ternary(P, 0x08, layer, key_idx, endpoints)
+    return pk, (b"".join(sig_parts) if digits_opt is not None else None)
+
+
+def build_sub_tree_py(P: bytes, lbyte: int, tree_id: int, base_g: int, height: int,
+                      leaves: list[bytes], active_local: int | None = None) -> tuple[bytes, list[bytes]]:
+    """Independent pure-Python Merkle subtree builder returning (root, auth_path)."""
+    cur = list(leaves)
+    assert len(cur) == (1 << height)
+    auth: list[bytes] = []
+    for h in range(height):
+        if active_local is not None:
+            auth.append(cur[(active_local >> h) ^ 1])
+        parent_base = base_g >> (h + 1)
+        nxt: list[bytes] = []
+        for u in range(len(cur) >> 1):
+            inp = hdr16(0x09, lbyte, h, tree_id, parent_base + u) + cur[2 * u] + cur[2 * u + 1]
+            nxt.append(b3_keyed(P, inp, N_BYTES))
+        cur = nxt
+    return cur[0], auth
+
+
+def sign_fors_and_lower_ht_from_S(T, S: bytes, P: bytes, J: int, xs: list[int]) -> tuple[bytes, bytes, bytes, bytes, int]:
+    """Independently build all 16 FORS trees and all 3 lower hypertree subtrees from S.
+    Returns (fors_soa_bytes, lower_wots_bytes, lower_sibs_bytes, val3, measured_comps)."""
+    reset_compress_counter()
+    strip0: list[bytes] = []
+    sib_strips: list[list[bytes]] = [[] for _ in range(A_FORS)]
+    fors_roots: list[bytes] = []
+    for r in range(K_FORS):
+        xr = xs[r]
+        base_g = T_FORS * r
+        leaves: list[bytes] = []
+        active_sec = b""
+        for pair in range(T_FORS // 2):
+            raw = b3_keyed(S, hdr16(0x01, 0xFF, 0, J, (base_g >> 1) + pair), 32)
+            for half in (0, 1):
+                loc = 2 * pair + half
+                sec = raw[16 * half : 16 * (half + 1)]
+                if loc == xr:
+                    active_sec = sec
+                leaves.append(b3_keyed(P, hdr16(0x06, 0, 0, J, base_g + loc) + sec, N_BYTES))
+        root_r, auth_r = build_sub_tree_py(P, 0xFF, J, base_g, A_FORS, leaves, xr)
+        strip0.append(active_sec)
+        for h in range(A_FORS):
+            sib_strips[h].append(auth_r[h])
+        fors_roots.append(root_r)
+    fors_soa = b"".join(strip0) + b"".join(b"".join(st) for st in sib_strips)
+    val = fold_ternary(P, 0x0A, 0, J, fors_roots)
+    fors_comps = get_compress_counter()
+    assert fors_comps == 40952, f"FORS build expected 40952 comps, got {fors_comps}"
+
+    wots_chunks: list[bytes] = []
+    sib_chunks: list[bytes] = []
+    for l in range(D_LAYERS - 1):
+        idx = J >> SHIFTS[l]
+        tree_id = idx >> 7
+        kl = idx & 127
+        digs = unrank_hc8(T, val)
+        sub_leaves: list[bytes] = []
+        active_wots = b""
+        for u in range(128):
+            pk_u, sig_u = wots_leaf_pk_from_S(S, P, l, (tree_id << 7) | u, digs if u == kl else None)
+            sub_leaves.append(pk_u)
+            if u == kl:
+                assert sig_u is not None
+                active_wots = sig_u
+        val, auth_l = build_sub_tree_py(P, l, tree_id, 0, 7, sub_leaves, kl)
+        wots_chunks.append(active_wots)
+        sib_chunks.append(b"".join(auth_l))
+    total_comps = get_compress_counter()
+    assert total_comps == 40952 + 147837, f"FORS+lower HT expected 188789 comps, got {total_comps}"
+    return fors_soa, b"".join(wots_chunks), b"".join(sib_chunks), val, total_comps
+
+
+def keygen_layer3_from_S(S: bytes, P: bytes) -> tuple[bytes, list[bytes], list[bytes]]:
+    """Full independent pure-Python Layer-3 KeyGen_internal (6,307,839 measured compressions).
+    Returns (root, leaves[0..16383], heap_cache[1..16383])."""
+    reset_compress_counter()
+    leaves: list[bytes] = []
+    for i in range(16384):
+        pk_i, _ = wots_leaf_pk_from_S(S, P, 3, i)
+        leaves.append(pk_i)
+    heap: list[bytes] = [b""] * 16384
+    for u in range(8192):
+        heap[8192 + u] = b3_keyed(P, hdr16(0x09, 3, 0, 0, u) + leaves[2 * u] + leaves[2 * u + 1], N_BYTES)
+    for h in range(1, 14):
+        cnt = 1 << (13 - h)
+        dst_base = 1 << (13 - h)
+        src_base = 1 << (14 - h)
+        for u in range(cnt):
+            heap[dst_base + u] = b3_keyed(
+                P, hdr16(0x09, 3, h, 0, u) + heap[src_base + 2 * u] + heap[src_base + 2 * u + 1], N_BYTES
+            )
+    comps = get_compress_counter()
+    assert comps == 6307839, f"KeyGen expected 6307839 comps, got {comps}"
+    return heap[1], leaves, heap
 
 
 def climb(P: bytes, lbyte: int, tree_id: int, height: int, leaf_idx: int, node: bytes, sibs: list[bytes]) -> bytes:
@@ -533,14 +641,140 @@ def thm2_classical_total(A1: Fraction, q_c: int, n_sig: int, c_max: int) -> Frac
 # 5. Main verification runner
 # ---------------------------------------------------------------------------
 
+def _tex_clean(s: str) -> str:
+    return re.sub(
+        r'\\phantom\{\$[^$]*\$\}|\\hx\{|\\tg\{|\\tgu\{|\\allowbreak|[{}]|\\newline|\\\\|\s+|,',
+        "",
+        s,
+    ).lower()
+
+
+def _verify_spec_tex_bound(spec_path: Path, kat: dict) -> int:
+    """Row- and field-bound traceability check against BLINCS_SPEC.tex."""
+    tex = spec_path.read_text(encoding="utf-8")
+    checked = 0
+
+    def _extract_env(label: str) -> str:
+        m = re.search(rf"\\label\{{{re.escape(label)}\}}.*?\\end\{{tabularx\}}", tex, re.S)
+        assert m, f"BLINCS_SPEC.tex missing table label {label}"
+        return m.group(0)
+
+    # 1. Domain KAT table: exact 16 numbered rows in order (swapping rows 11 and 12 MUST fail)
+    dom_tbl = _extract_env("tab:kat_domains")
+    dom_body = dom_tbl.split(r"\midrule", 1)[1].split(r"\bottomrule", 1)[0]
+    dom_rows = [r.strip() for r in re.split(r"\\\\\s*(?:\n|$)", dom_body) if "&" in r]
+    assert len(dom_rows) == 16, f"expected 16 domain KAT rows in TeX, found {len(dom_rows)}"
+    for expected_row, tex_row in zip(kat["domain_kats"]["rows"], dom_rows):
+        cols = tex_row.split("&")
+        assert len(cols) == 5, f"unexpected domain row column count: {tex_row}"
+        assert cols[0].strip() == expected_row["num"], f"domain row num mismatch: {cols[0]} vs {expected_row['num']}"
+        assert expected_row["out"].lower() in _tex_clean(cols[4]), (
+            f"domain row {expected_row['num']} output mismatch in BLINCS_SPEC.tex"
+        )
+        checked += 1
+
+    # 2. Multi-chunk raw-message table: exact 5 rows (len, comps, out)
+    chk_tbl = _extract_env("tab:kat_chunks")
+    chk_body = chk_tbl.split(r"\midrule", 1)[1].split(r"\bottomrule", 1)[0]
+    chk_rows = [r.strip() for r in re.split(r"\\\\\s*(?:\n|$)", chk_body) if "&" in r]
+    assert len(chk_rows) == 5, f"expected 5 chunk KAT rows in TeX, found {len(chk_rows)}"
+    for expected_m, tex_row in zip(kat["multi_chunk_kats"], chk_rows):
+        cols = tex_row.split("&")
+        assert len(cols) == 3
+        assert int(cols[0].replace(",", "").strip()) == expected_m["len"]
+        assert int(cols[1].replace(",", "").strip()) == expected_m["comps"]
+        assert expected_m["out"].lower() in _tex_clean(cols[2])
+        checked += 1
+
+    # 3. Vector A labeled rows in tab:kat_veca
+    va = kat["end_to_end"]["vec_a"]
+    va_tbl = _extract_env("tab:kat_veca")
+    va_body = va_tbl.split(r"\midrule", 1)[1].split(r"\bottomrule", 1)[0]
+    va_rows = [r.strip() for r in re.split(r"\\\\\s*(?:\n|$)", va_body) if "&" in r]
+    va_expected = [
+        ("K_{\\mathrm{salt}}", [va["K_salt"]]),
+        ("R = \\mathrm{sig}[0:32)", [va["R"]]),
+        ("K_1", [va["K_1"]]),
+        ("\\mu", [va["mu"]]),
+        ("H_SUBSET", [va["X"]]),
+        ("J =", [va["J_hex"]]),
+        ("x_{15}", ["".join(str(x) for x in va["xs"])]),
+        ("FORS", [va["fors_root_0"], va["fors_root_last"]]),
+        ("\\mathrm{val}_0", [va["vals"][0]]),
+        ("\\delta_{0..47}", ["".join(str(x) for x in va["l0_digits"])]),
+        ("\\mathrm{val}_1", [va["vals"][1], va["vals"][2]]),
+        ("\\mathrm{val}_3", [va["vals"][3]]),
+        ("\\mathrm{val}_4", [va["vals"][4], str(va["verify_comps"])]),
+        ("[32:48)", [va["sig_hex"][64:96], va["sig_hex"][-32:]]),
+        ("BLAKE3-256", [va["sig_blake3"]]),
+        ("SHA-256", [va["sig_sha256"]]),
+    ]
+    assert len(va_rows) == len(va_expected)
+    for (lbl_sub, vals), tex_row in zip(va_expected, va_rows):
+        lhs, rhs = tex_row.split("&", 1)
+        assert lbl_sub in lhs, f"tab:kat_veca row label {lbl_sub!r} not in {lhs!r}"
+        rhs_clean = _tex_clean(rhs)
+        for v in vals:
+            assert v.lower() in rhs_clean, f"tab:kat_veca missing {v} on row {lbl_sub}"
+            checked += 1
+
+    # 4. Vectors B and C labeled rows in tab:kat_bc
+    bc_tbl = _extract_env("tab:kat_bc")
+    bc_body = bc_tbl.split(r"\midrule", 1)[1].split(r"\bottomrule", 1)[0]
+    bc_rows = [r.strip() for r in re.split(r"\\\\\s*(?:\n|$)", bc_body) if "&" in r]
+    assert len(bc_rows) == 2
+    for vn, lbl, tex_row in (("vec_b", "Vector~B", bc_rows[0]), ("vec_c", "Vector~C", bc_rows[1])):
+        lhs, rhs = tex_row.split("&", 1)
+        assert lbl in lhs
+        rhs_clean = _tex_clean(rhs)
+        v = kat["end_to_end"][vn]
+        for item in (v["J_hex"], str(v["verify_comps"]), v["sig_blake3"], v["sig_sha256"]):
+            assert item.lower() in rhs_clean, f"tab:kat_bc {vn} missing {item}"
+            checked += 1
+
+    # 5. Labeled prose/list KAT fields (KAT SHA-256, CtxHash, KeyGen, Row-47, Winternitz zero/max/endianness/delta_bound)
+    kp = kat["keypair"]
+    prose_checks = [
+        ("SHA-256:}", KAT_SHA256),
+        ("example-context", kat["ctx_hash"]["example_context_ctx32"]),
+        ("leaf~0", kp["leaf_0"]),
+        ("leaf~1", kp["leaf_1"]),
+        ("Public root", kp["root"]),
+        ("Derived $K_v$", kp["K_v"]),
+        ("T[47, 108] =", str(EXPECTED_ROW47_T108)),
+        ("16-byte LE:", "20b9a3894d24dbd3c6796a0eecac294a"),
+        ("1,744\\,B):", EXPECTED_ROW47_SHA256),
+        ("y = 0^{16}", "0..31=0"),
+        ("ff}^{16}", "".join(str(x) for x in kat["winternitz_vectors"]["max"]["digits"])),
+        ("non-palindromic", "".join(str(x) for x in kat["winternitz_vectors"]["endianness"]["digits"])),
+        ("\\delta_{\\mathrm{bound}}", "".join(str(x) for x in EXPECTED_DELTA_BOUND)),
+    ]
+    for anchor, needle in prose_checks:
+        idx = tex.find(anchor)
+        assert idx >= 0, f"BLINCS_SPEC.tex missing anchor {anchor!r}"
+        window = _tex_clean(tex[idx : idx + 600])
+        assert needle.lower() in window, f"BLINCS_SPEC.tex anchor {anchor!r} missing bound value {needle}"
+        checked += 1
+
+    return checked
+
+
 def main() -> None:
     if not __debug__:
         raise SystemExit("FATAL: verification requires assertions enabled (do not run with -O / PYTHONOPTIMIZE)")
+    ap = argparse.ArgumentParser(description="Independent pure-Python verifier for BLINCS-128 (PID = 0x5F).")
+    ap.add_argument("--full-sign", action="store_true",
+                    help="Independently rebuild all FORS + lower-HT subtrees for all 3 end-to-end vectors (~17s).")
+    ap.add_argument("--full-keygen", action="store_true",
+                    help="Also rebuild the full 16,384-leaf Layer-3 tree (6.3M comps, ~3m) and verify 100%% of root & all 3 signatures.")
+    ap.add_argument("--no-tex", action="store_true", help="Skip BLINCS_SPEC.tex traceability check.")
+    args = ap.parse_args()
+
     print(f"=== Independent Verification: {SUITE} (PID = 0x{PID:02X}) ===")
 
-    # 1. HC8 exact tables, exhaustive < 2^127 bounds, Row-47 SHA-256, and circuit boundary
+    # 1. HC8 exact tables, exhaustive < 2^127 bounds, Row-47 SHA-256, shifted-row fail-closed check, and circuit boundary
     T, Q, R0 = build_hc8_tables()
-    assert T[L_CHAINS][SIGMA - 1] < (1 << 128) < T[L_CHAINS][SIGMA]
+    assert max(T[L_CHAINS][:SIGMA]) < (1 << 128) < T[L_CHAINS][SIGMA]
     assert T[L_CHAINS][SIGMA] == 385419680384777969699865835429139308384
     assert T[L_CHAINS - 1][SIGMA] == EXPECTED_ROW47_T108
     assert max(T[m][s] for m in range(L_CHAINS) for s in range(SIGMA + 1)) < (1 << 127)
@@ -558,13 +792,21 @@ def main() -> None:
     assert len(row47_bytes) == 1744
     assert hashlib.sha256(row47_bytes).hexdigest() == EXPECTED_ROW47_SHA256
 
+    # Shifted-row corruption regression (Algorithm 1 step 4): T_tilde[47, s] = T[47, s - 1] at Y = 15 MUST reject
+    shifted_row47 = [0] + row47[:-1]
+    try:
+        peel_unrank_1row(shifted_row47, (15).to_bytes(16, "little"))
+        raise AssertionError("peel_unrank_1row accepted shifted corrupted row47 at Y=15")
+    except ValueError:
+        pass
+
     # Verify rank-2^128 circuit boundary witness against literal spec digits and acceptance predicate
     v_max = unrank_hc8(T, b"\xff" * 16)
     assert rank_hc8_circuit(Q, R0, v_max) == (1 << 128) - 1
     assert verify_hc8_witness(Q, R0, b"\xff" * 16, v_max)
     assert rank_hc8_circuit(Q, R0, EXPECTED_DELTA_BOUND) == (1 << 128)
     assert not verify_hc8_witness(Q, R0, b"\x00" * 16, EXPECTED_DELTA_BOUND)
-    print(f"[OK] HC8 DP, exhaustive <2^127 T/Q/peel checks (max peel={max_peel_inter.bit_length()}b), Row-47 SHA-256, rank-2^128 boundary witness")
+    print(f"[OK] HC8 DP, minimality max(T[48][<108])<2^128, <2^127 T/Q/peel (max={max_peel_inter.bit_length()}b), Row-47 SHA-256, shifted-row reject, rank-2^128 witness")
 
     # 2. External b3sum cross-check (if available)
     b3sum_bin = shutil.which("b3sum")
@@ -625,27 +867,33 @@ def main() -> None:
         assert got == row["out"], f"digest mismatch on row {row['num']}"
     print(f"[OK] Anchored KAT SHA-256 ({KAT_SHA256[:16]}...) and independently built/verified all 16 domain KATs")
 
-    # 4. CtxHash wrapper boundary tests (0, 1, example-context, 255, reject 256)
+    # 4. CtxHash wrapper boundary tests (0, 1, example-context, 255, reject 256; cross-checked against b3sum if available)
     assert ctx_hash(b"") == bytes.fromhex(kat["ctx_hash"]["empty"]) == b"\x00" * 32
-    assert len(ctx_hash(b"x")) == 32 and ctx_hash(b"x") != b"\x00" * 32
     assert ctx_hash(b"example-context").hex() == kat["ctx_hash"]["example_context_ctx32"]
-    assert len(ctx_hash(bytes(255))) == 32
+    for sample_ctx in (b"x", b"example-context", bytes(range(255))):
+        got_ctx = ctx_hash(sample_ctx)
+        assert len(got_ctx) == 32 and got_ctx != b"\x00" * 32
+        if b3sum_bin:
+            ext_ctx = subprocess.check_output([b3sum_bin, "--raw", "--derive-key", "BLINCS-ctx32-v1"], input=sample_ctx)
+            assert got_ctx == ext_ctx
     try:
         ctx_hash(bytes(256))
         raise AssertionError("ctx_hash accepted 256-byte context")
     except ValueError:
         pass
-    print("[OK] CtxHash wrapper verified at lengths 0, 1, example-context, 255, and rejected at 256")
+    print("[OK] CtxHash wrapper verified at lengths 0, 1, example-context, 255 (b3sum cross-checked), rejected at 256")
 
-    # 5. Block/chunk-boundary raw-message KATs (with measured compression counts)
+    # 5. Block/chunk-boundary raw-message KATs (exact declared lengths, fixture key F_C, measured compression counts)
+    assert [row["len"] for row in kat["multi_chunk_kats"]] == [0, 64, 65, 1024, 1025]
     for row in kat["multi_chunk_kats"]:
         key = bytes.fromhex(row["key"])
+        assert key == F_C, f"multi_chunk_kats key mismatch at len={row['len']}"
         msg = bytes(k % 251 for k in range(row["len"]))
         reset_compress_counter()
         got = b3_keyed(key, msg, 32).hex()
         assert got == row["out"]
         assert get_compress_counter() == row["comps"] == b3_comps_formula(row["len"])
-    print("[OK] All 5 block/chunk-boundary raw-message KATs verified (with measured compression counts)")
+    print("[OK] All 5 block/chunk-boundary raw-message KATs verified (exact lengths/key + measured comps)")
 
     # 6. Winternitz HC8 vectors (assert required keys, 3-way consistency)
     wv = kat["winternitz_vectors"]
@@ -664,27 +912,51 @@ def main() -> None:
         assert verify_hc8_witness(Q, R0, y, d1)
     print("[OK] All 3 named HC8 Winternitz vectors match across full DP, fail-closed 1-row peel, and Rank")
 
-    # 7. Independent KeyGen Layer-3 leaves 0 and 1 from S + K_v check
+    # 7. Independent KeyGen Layer-3 leaves 0 and 1 from S (plus full KeyGen under --full-keygen)
     kp = kat["keypair"]
     S_kp = bytes.fromhex(kp["S"])
+    pks_kp = bytes.fromhex(kp["pk_seed"])
+    root_kp = bytes.fromhex(kp["root"])
     v_kp = bytes.fromhex(kp["v"])
-    P_kp = v_kp[:16] + b"\x00" * 16
-    assert b3_keyed(P_kp, bytes([PID, 0x0B]) + b"\x00" * 14 + v_kp[16:32], 32).hex() == kp["K_v"]
+    assert S_kp == bytes(range(32)) and pks_kp == bytes(range(0x20, 0x30))
+    assert v_kp == pks_kp + root_kp
+    P_kp = pks_kp + b"\x00" * 16
+    assert b3_keyed(P_kp, bytes([PID, 0x0B]) + b"\x00" * 14 + root_kp, 32).hex() == kp["K_v"]
     for leaf_idx, key_name in ((0, "leaf_0"), (1, "leaf_1")):
         reset_compress_counter()
-        got_leaf = wots_leaf_pk_from_S(S_kp, P_kp, 3, leaf_idx).hex()
+        got_leaf, _ = wots_leaf_pk_from_S(S_kp, P_kp, 3, leaf_idx)
         assert get_compress_counter() == 384, f"leaf {leaf_idx} expected 384 comps, got {get_compress_counter()}"
-        assert got_leaf == kp[key_name], f"{key_name} mismatch: {got_leaf} != {kp[key_name]}"
-    print("[OK] Independent signer-side Layer-3 leaf_0 and leaf_1 match KeyGen KAT (384 measured comps each)")
+        assert got_leaf.hex() == kp[key_name], f"{key_name} mismatch: {got_leaf.hex()} != {kp[key_name]}"
+    l3_leaves_py: list[bytes] | None = None
+    l3_heap_py: list[bytes] | None = None
+    if args.full_keygen:
+        got_root_py, l3_leaves_py, l3_heap_py = keygen_layer3_from_S(S_kp, P_kp)
+        assert got_root_py == root_kp, f"full pure-Python KeyGen root mismatch: {got_root_py.hex()} != {root_kp.hex()}"
+        assert l3_leaves_py[0].hex() == kp["leaf_0"] and l3_leaves_py[1].hex() == kp["leaf_1"]
+        print("[OK] Full pure-Python Layer-3 KeyGen_internal matches keypair.root (6,307,839 measured comps)")
+    else:
+        print("[OK] Independent signer-side Layer-3 leaf_0 and leaf_1 match KeyGen KAT (384 measured comps each; pass --full-keygen for 6.3M-comp root rebuild)")
 
-    # 8. End-to-end vectors (joining signer preamble R == sig[:32] to full Verify) + 69 negative checks
+    # 8. End-to-end vectors (named fixtures, S->R, S->FORS/WOTS cuts, independent FORS+lower-HT off-path rebuild, Verify, 69 negs)
+    expected_e2e_fixtures = {
+        "vec_a": (
+            f"{SUITE} test vector".encode("ascii"),
+            bytes(range(0x48, 0x68)),
+            bytes(range(0x68, 0x88)),
+        ),
+        "vec_b": (b"", b"\x00" * 32, b"\x00" * 32),
+        "vec_c": (bytes(k % 251 for k in range(1025)), b"\x00" * 32, ctx_hash(b"example-context")),
+    }
     total_neg = 0
+    full_rebuild_vecs: list[str] = []
     for vname in ("vec_a", "vec_b", "vec_c"):
         vec = kat["end_to_end"][vname]
         msg = bytes.fromhex(vec["message_hex"])
         opt = bytes.fromhex(vec["opt_rand"])
         ctx = bytes.fromhex(vec["ctx32"])
         sig = bytes.fromhex(vec["sig_hex"])
+        exp_msg, exp_opt, exp_ctx = expected_e2e_fixtures[vname]
+        assert (msg, opt, ctx) == (exp_msg, exp_opt, exp_ctx), f"{vname} fixture inputs mismatch"
         assert len(opt) == 32 and len(ctx) == 32 and len(sig) == SIG_LEN
 
         # Recompute signer preamble from S and join R == sig[0:32)
@@ -732,6 +1004,23 @@ def main() -> None:
                         f"{vname} WOTS cut l={l_idx} c={c} mismatch"
                     )
 
+        # Independent full off-path FORS + lower-3-layers HT subtree reconstruction (vec_a by default; all 3 with --full-sign or --full-keygen)
+        if vname == "vec_a" or args.full_sign or args.full_keygen:
+            fors_soa_py, low_wots_py, low_sibs_py, val3_py, _ = sign_fors_and_lower_ht_from_S(
+                T, S_kp, P_kp, J_val, info["xs"]
+            )
+            assert fors_soa_py == sig[32:2848], f"{vname} full FORS SoA (all 160 siblings) mismatch"
+            assert low_wots_py == sig[2848:5152], f"{vname} lower HT WOTS (L0..L2) mismatch"
+            assert low_sibs_py == sig[5920:6256], f"{vname} lower HT siblings (L0..L2) mismatch"
+            assert val3_py == info["vals"][3], f"{vname} val_3 mismatch"
+            if l3_leaves_py is not None and l3_heap_py is not None:
+                k_top = J_val >> 21
+                l3_sibs_py = [l3_leaves_py[k_top ^ 1]] + [
+                    l3_heap_py[(1 << (14 - h)) + ((k_top >> h) ^ 1)] for h in range(1, 14)
+                ]
+                assert b"".join(l3_sibs_py) == sig[6256:6480], f"{vname} Layer-3 siblings mismatch"
+            full_rebuild_vecs.append(vname)
+
         # 23 negative conformance checks per vector (69 total)
         neg_cases = [
             (v_kp, ctx, msg, sig[:-1]),
@@ -765,7 +1054,8 @@ def main() -> None:
             bad_ok, _ = verify_0x5f(T, row47, Q, R0, vv, cc, mm, ss)
             assert not bad_ok, f"negative check accepted on {vname}"
             total_neg += 1
-    print(f"[OK] All 3 end-to-end vectors (S->R, S->FORS/WOTS wire secrets, measured comps) + {total_neg} negative checks PASSED")
+    mode_desc = "100% sig bytes incl. L3" if args.full_keygen else "all 160 FORS + 21 lower-HT siblings"
+    print(f"[OK] All 3 e2e vectors (named fixtures, S->R, S->FORS/WOTS cuts, full off-path rebuild on {','.join(full_rebuild_vecs)}: {mode_desc}) + {total_neg} negative checks PASSED")
 
     # 9. Exact baseline schedule compression counts
     wots_leaf = 24 + 48 * 7 + 24
@@ -810,32 +1100,12 @@ def main() -> None:
     assert e_360b >= 9616, f"360B overrun floor={e_360b}"
     print(f"[OK] Classical spot certs: U=1 avg-ITSR=137.51 b, Thm2(1MiB)=62.41/6.41/2.41/0.41, 360B overrun={e_360b/100:.2f} b (>= 96.00 b)")
 
-    # 11. Spec traceability check: verify printed KAT values in BLINCS_SPEC.tex match blincs_0x5f_kat.json
-    spec_path = Path(__file__).resolve().parent / "BLINCS_SPEC.tex"
-    if spec_path.exists():
-        tex_clean = re.sub(
-            r'\\phantom\{\$[^$]*\$\}|\\hx\{|\\tg\{|\}|\\newline|\\\\|\s+',
-            "",
-            spec_path.read_text(encoding="utf-8"),
-        ).lower()
-        must_vals = [KAT_SHA256, EXPECTED_ROW47_SHA256, "20b9a3894d24dbd3c6796a0eecac294a",
-                     ",".join(str(x) for x in EXPECTED_DELTA_BOUND),
-                     kat["ctx_hash"]["example_context_ctx32"]]
-        must_vals += [r["out"] for r in kat["domain_kats"]["rows"]]
-        must_vals += [m["out"] for m in kat["multi_chunk_kats"]]
-        must_vals += [kp[f] for f in ("leaf_0", "leaf_1", "root", "K_v")]
-        va = kat["end_to_end"]["vec_a"]
-        must_vals += [va[f] for f in ("K_salt", "R", "K_1", "mu", "X", "fors_root_0", "fors_root_last", "sig_blake3", "sig_sha256", "J_hex")]
-        must_vals += va["vals"] + [va["sig_hex"][64:96], va["sig_hex"][-32:],
-                                   ",".join(str(x) for x in va["xs"]), ",".join(str(x) for x in va["l0_digits"])]
-        for vn in ("vec_b", "vec_c"):
-            v = kat["end_to_end"][vn]
-            must_vals += [v["J_hex"], v["sig_blake3"], v["sig_sha256"]]
-        for wn in ("max", "endianness"):
-            must_vals.append(",".join(str(x) for x in kat["winternitz_vectors"][wn]["digits"]))
-        for val in must_vals:
-            assert str(val).lower() in tex_clean, f"BLINCS_SPEC.tex missing KAT value {val}"
-        print(f"[OK] BLINCS_SPEC.tex traceability check: {len(must_vals)}/{len(must_vals)} printed KATs match JSON")
+    # 11. Row- and field-bound traceability check against BLINCS_SPEC.tex
+    if not args.no_tex:
+        spec_path = Path(__file__).resolve().parent / "BLINCS_SPEC.tex"
+        assert spec_path.exists(), f"missing {spec_path} (pass --no-tex to skip)"
+        n_checked = _verify_spec_tex_bound(spec_path, kat)
+        print(f"[OK] BLINCS_SPEC.tex row/field-bound traceability check: {n_checked}/{n_checked} bound values match JSON")
     print("ALL VERIFY_BLINCS128_0X5F_MATH CHECKS PASSED!")
 
 
