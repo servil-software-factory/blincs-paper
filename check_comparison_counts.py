@@ -576,7 +576,8 @@ def main():
     ]
 
     # leanSPHINCS (EIP-8141; leanVM lean_sphincs @ f26be5b1: 2^30, FORS 24x2^10, WOTS+C w=4 v=64 T=128, layers 8+8+10)
-    # and leanSPHINCS compact (sphincs.art @ 60e1821e: 2^32, FORS 21x2^11, WOTS+C w=16 v=32 T=301, layers 8+8+12).
+    # and the sphincs.art exploration set shown only in Appendix B (sphincs.art @ 60e1821e: 2^32, FORS 21x2^11,
+    # WOTS+C w=16 v=32 T=301, layers 8+8+12).
     # Keccak-256 with 136 B rate: an r-byte input costs r // 136 + 1 permutations; addressed inputs start with 48 B.
     def keccak256_perms(n_bytes: int) -> int:
         return n_bytes // 136 + 1
@@ -648,10 +649,8 @@ def main():
 
     table3_counts = (10**7, 10**8, 10**9, 10**10, 10**11, 10**12)
     assert [round(fors_avg_slot_poisson_hp(26, q, 24, 10), 1) for q in table3_counts] == [202.7, 175.9, 131.5, 67.1, 9.1, 0.0]
-    assert [round(fors_avg_slot_poisson_hp(28, q, 21, 11), 1) for q in table3_counts] == [211.4, 193.2, 163.6, 115.5, 53.7, 5.4]
     for q in table3_counts[:4]:
         assert abs(fors_avg_slot_poisson_hp(26, q, 24, 10) - fors_avg_slot_poisson(26, 26, q, 24, 10)) < 0.01
-        assert abs(fors_avg_slot_poisson_hp(28, q, 21, 11) - fors_avg_slot_poisson(28, 28, q, 21, 11)) < 0.01
     assert abs(fors_avg_slot_poisson(26, 26, 1 << 30, 24, 10) - 129.81) < 0.02
     assert abs(fors_avg_slot_poisson(28, 28, 1 << 32, 21, 11) - 135.50) < 0.02
     assert 127.0 < fors_avg_slot_poisson(26, 26, 1_182_000_000, 24, 10) < 127.5

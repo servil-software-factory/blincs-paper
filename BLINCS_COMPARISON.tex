@@ -55,8 +55,7 @@
 \textbf{SLH-DSA-128f} & Hash (SHA-2/SHAKE) & $2^{64}$ / no & 32 & 17,088 & 17,120 & 128-bit (NIST Cat.~1 / AES-128) \\
 \textbf{Bonsai} (\tg{ZPQ-B2SB-160}) & Hash (BLAKE2s/2b) & $2^{21}$--$2^{28}$ / no* & 40 & 7,812 & 7,852 & 160-bit cl.\ EUF-CMA target* \\
 \textbf{SP~800-230} ($q{=}2^{24}$)\textsuperscript{\P} & Hash (SHA-2/SHAKE) & $2^{24}$ / no & 32 & 3,856 & 3,888 & 128-bit (NIST Cat.~1 / AES-128) \\
-\textbf{leanSPHINCS} ($2^{30}$)\textsuperscript{\dag} & Hash (Keccak-256) & $2^{30}$ / no & 32 & 7,740 & 7,772 & 127-bit ROM SUF-CMA (Lean~4) \\
-\textbf{leanSPHINCS} compact ($2^{32}$)\textsuperscript{\dag} & Hash (Keccak-256) & $2^{32}$ / no & 32 & 6,044 & 6,076 & 127-bit ROM SUF-CMA (Lean~4) \\
+\textbf{leanSPHINCS}\textsuperscript{\dag} & Hash (Keccak-256) & $2^{30}$ / no & 32 & 7,740 & 7,772 & 127-bit ROM SUF-CMA (Lean~4) \\
 \textbf{HSS/LMS} ($20{+}20$) & Hash (SHA-256) & $2^{40}$ / \textbf{yes} & 60 & 3,604 & 3,664 & 32\,B SHA-256 node width\textsuperscript{\S} \\
 \midrule
 \textbf{FAEST-EM-128s} (v3) & AES-EM + VOLE-ZK & --- / no & 32 & 3,466 & 3,498 & 128-bit (NIST Cat.~1 / AES-128) \\
@@ -68,7 +67,7 @@
 \end{tabularx}
 \par\vspace{2pt}
 \begin{minipage}{\textwidth}\scriptsize\raggedright\color{muted}
-Security labels distinguish NIST reference categories (Cat.~1 = AES-128 key-search work; Cat.~2 = SHA-256 collision work), authors' design targets, concrete ideal-model bounds, and node hash widths; ``--- / no'' indicates no analogous few-time tree cap. \textsuperscript{$\diamond$}Ideal-compression bounds for BLINCS-128~\cite{blincs_sec} (128-bit design target; classical EU/SUF bound $\le 2^{-62.99}$ at $q_c{=}2^{64}$ and $\le 2^{-0.99}$ at $q_c{=}2^{126}$ through $|M|\le 1$\,MiB---retaining the same displayed floor through $|M|\le 16$\,MiB---with inverse leading coefficient $\ge 2^{126.99}$, plus direct multi-user classical bound $\le 2^{-48.99}$ at $U{=}2^{40}, q_c{=}2^{64}$ and bounded-query adaptive QROM with classical signing queries; see Table~\ref{tab:bounds}; optional unsalted \tg{CtxHash} has a $2^{128}$ classical collision scale). *Bonsai~\cite{bonsai2026} targets 160-bit classical EUF-CMA / preimages ($2^{21}$ Regular / $2^{28}$ Custody). \textsuperscript{\P}NIST SP~800-230 IPD~\cite{nist2026sp800230} includes multiple limited-use sets; the 3,856\,B figure is its $q{=}2^{24}$ Cat.~1 small instance. \textsuperscript{\dag}leanSPHINCS (FORS + WOTS+C~\cite{kudinov2022wotsplusc} on Keccak-256, 16\,B nodes, 32\,B messages): the $2^{30}$ row is the scheme of Ethereum's EIP-8141~\cite{leansphincs2026} (FORS $24{\times}2^{10}$, $w{=}4$, layers $10{+}8{+}8$; Lean~4 bound to $1.18\times 10^{9}$ signatures); the compact $2^{32}$ row is a \tg{sphincs.art} exploration set~\cite{sphincsart2026} (FORS $21{\times}2^{11}$, $w{=}16$, layers $12{+}8{+}8$; to $6.12\times 10^{9}$); its one-tree keys reach 3,796--5,716\,B. \textsuperscript{\S}RFC~8554~\cite{mcgrew2019lms} 32\,B SHA-256 node width (SP~800-208~\cite{nist2020sp800208} 24\,B SHA-256/192 gives 2,332\,B signatures at $20{+}20, w{=}8$); node hash width alone is not a standalone whole-scheme security floor. Stateful XMSS\textsuperscript{MT} (RFC~8391 / SP~800-208) is excluded beyond the HSS/LMS stateful anchor. \textsuperscript{\ddag}Padded Falcon-512~\cite{prest2020falcon}; final FIPS~206 (FN-DSA) framing may differ.
+Security labels distinguish NIST reference categories (Cat.~1 = AES-128 key-search work; Cat.~2 = SHA-256 collision work), authors' design targets, concrete ideal-model bounds, and node hash widths; ``--- / no'' indicates no analogous few-time tree cap. \textsuperscript{$\diamond$}Ideal-compression bounds for BLINCS-128~\cite{blincs_sec} (128-bit design target; classical EU/SUF bound $\le 2^{-62.99}$ at $q_c{=}2^{64}$ and $\le 2^{-0.99}$ at $q_c{=}2^{126}$ through $|M|\le 1$\,MiB---retaining the same displayed floor through $|M|\le 16$\,MiB---with inverse leading coefficient $\ge 2^{126.99}$, plus direct multi-user classical bound $\le 2^{-48.99}$ at $U{=}2^{40}, q_c{=}2^{64}$ and bounded-query adaptive QROM with classical signing queries; see Table~\ref{tab:bounds}; optional unsalted \tg{CtxHash} has a $2^{128}$ classical collision scale). *Bonsai~\cite{bonsai2026} targets 160-bit classical EUF-CMA / preimages ($2^{21}$ Regular / $2^{28}$ Custody). \textsuperscript{\P}NIST SP~800-230 IPD~\cite{nist2026sp800230} includes multiple limited-use sets; the 3,856\,B figure is its $q{=}2^{24}$ Cat.~1 small instance. \textsuperscript{\dag}leanSPHINCS (FORS + WOTS+C~\cite{kudinov2022wotsplusc} on Keccak-256, 16\,B nodes, 32\,B messages) is the scheme of Ethereum's EIP-8141 (Draft)~\cite{leansphincs2026} (FORS $24{\times}2^{10}$, $w{=}4$, layers $10{+}8{+}8$; Lean~4 bound to $1.18\times 10^{9}$ signatures). \textsuperscript{\S}RFC~8554~\cite{mcgrew2019lms} 32\,B SHA-256 node width (SP~800-208~\cite{nist2020sp800208} 24\,B SHA-256/192 gives 2,332\,B signatures at $20{+}20, w{=}8$); node hash width alone is not a standalone whole-scheme security floor. Stateful XMSS\textsuperscript{MT} (RFC~8391 / SP~800-208) is excluded beyond the HSS/LMS stateful anchor. \textsuperscript{\ddag}Padded Falcon-512~\cite{prest2020falcon}; final FIPS~206 (FN-DSA) framing may differ.
 \end{minipage}
 \end{table}
 
@@ -112,9 +111,9 @@ The competitors represent three hardness families (Table~\ref{tab:assumptions}):
 \textbf{Bonsai} (\tg{ZPQ-B2SB-160}) & Truncated BLAKE2s-256 + BLAKE2b-512 (20\,B nodes) &
   Targets 160-bit cl.\ EUF-CMA ($2^{21}$ Reg / $2^{28}$ Cust); no BUFF properties claimed; deterministic &
   Zcash proposal~\cite{bonsai2026}; no whole-scheme proof at inspected commit \tg{55798eb}. \\
-\textbf{leanSPHINCS} ($2^{30}$) & Keccak-256 (16\,B nodes) &
+\textbf{leanSPHINCS} & Keccak-256 (16\,B nodes) &
   SUF-CMA $\le (q + 2^{19})/2^{127}$ in the random-permutation model to $1.18\times 10^{9}$ signatures (Lean~4); deterministic; 32\,B messages; $q \le 2^{30}$ &
-  Ethereum EIP-8141 (Draft), specified by the leanVM \tg{lean\_sphincs} crate with Lean~4 proofs~\cite{leansphincs2026}. \\
+  Referenced by Ethereum EIP-8141 (Draft); specification, Rust crate, and Lean~4 proofs in leanVM~\cite{leansphincs2026}. \\
 \textbf{HSS/LMS} ($20{+}20$) & Full 32\,B SHA-256 (or 24\,B SHA-256/192) &
   Stateful EUF-CMA ($q \le 2^{40}$); 32\,B (256\,b cl.\ / 128\,b Grover single-target) or 24\,B (192\,b / 96\,b) nodes; not a standalone whole-scheme floor &
   \textbf{RFC~8554 / NIST SP~800-208}~\cite{mcgrew2019lms,nist2020sp800208}; deployed for firmware signing. \\
@@ -138,7 +137,7 @@ The competitors represent three hardness families (Table~\ref{tab:assumptions}):
 The stateless hash-only contenders share the SPHINCS+ structure: a salted message digest selects one leaf in a virtual hypertree, revealing one few-time FORS subset authenticated up to \tg{PK.root} via layered one-time keys. Five security and structural dimensions separate them.
 
 \paragraph{1.\enspace Signing cap and overrun decay.}
-SLH-DSA-128s/f cap each key at $2^{64}$ signatures across $2^{63}$--$2^{66}$ slots; BLINCS-128 (\tg{0x5F}) caps each key at $10^{10}$ signatures in aggregate across replicas over $2^{35}$ slots (mean load $\lambda \approx 0.291$); SP~800-230 targets $2^{24}$; leanSPHINCS targets $2^{30}$ ($2^{26}$ slots) and $2^{32}$ in its compact set ($2^{28}$ slots); Bonsai targets $2^{21}$ (Regular, $2^{23}$ live slots, $\lambda = 1/4$) and $2^{28}$ (Custody, $2^{32}$ slots, $\lambda = 1/16$). Because FORS load rises linearly past any stateless cap, exceeding the cap does not trigger a stateful hard stop, but weakens the FORS occupancy bound continuously as quantified in Table~\ref{tab:overrun} (occupancy terms only, not full whole-scheme bounds at overrun counts).
+SLH-DSA-128s/f cap each key at $2^{64}$ signatures across $2^{63}$--$2^{66}$ slots; BLINCS-128 (\tg{0x5F}) caps each key at $10^{10}$ signatures in aggregate across replicas over $2^{35}$ slots (mean load $\lambda \approx 0.291$); SP~800-230 targets $2^{24}$; leanSPHINCS targets $2^{30}$ ($2^{26}$ slots); Bonsai targets $2^{21}$ (Regular, $2^{23}$ live slots, $\lambda = 1/4$) and $2^{28}$ (Custody, $2^{32}$ slots, $\lambda = 1/16$). Because FORS load rises linearly past any stateless cap, exceeding the cap does not trigger a stateful hard stop, but weakens the FORS occupancy bound continuously as quantified in Table~\ref{tab:overrun} (occupancy terms only, not full whole-scheme bounds at overrun counts).
 
 \begin{table}[!htbp]
 \centering
@@ -153,13 +152,12 @@ SLH-DSA-128s/f cap each key at $2^{64}$ signatures across $2^{63}$--$2^{66}$ slo
 \midrule
 \hlrow
 \textbf{BLINCS-128} (\tg{0x5F}) & $10^{10}$ & $2^{35}$ & 168.27 & 161.10 & 151.56 & \textbf{137.51} & 114.78 & \textbf{78.03} \\
-\textbf{leanSPHINCS} compact & $2^{32}$ & $2^{28}$ & 211.4 & 193.2 & 163.6 & 115.5 & 53.7 & 5.4 \\
 \textbf{leanSPHINCS} & $2^{30}$ & $2^{26}$ & 202.7 & 175.9 & 131.5 & 67.1 & 9.1 & 0.0 \\
 \textbf{Bonsai Custody} & $2^{28}$ & $2^{32}$ & 179.3 & 169.1 & 154.3 & 130.7 & 91.9 & 40.6 \\
 \textbf{Bonsai Regular}* & $2^{21}$ & $2^{23}$ live & 147.8 & 113.9 & 64.8 & 18.7 & 9.0 & 9.0 \\
 \bottomrule
 \end{tabularx}
-\tblnote{*Bonsai Regular includes its $+9$\,bit live-slot hit filter ($2^{23}/2^{32}$); at $10^{11}$--$10^{12}$ signatures virtually every live FORS leaf is exposed, leaving only that $9.0$\,bit filter. At their own design caps, Bonsai Regular ($2^{21} \approx 2.10\text{M}$) sits at $162.8$\,bits, Bonsai Custody ($2^{28} \approx 268\text{M}$) at $163.5$\,bits, leanSPHINCS ($2^{30}$) at $129.8$\,bits, and leanSPHINCS compact ($2^{32}$) at $135.5$\,bits. At $3.6\times 10^{11}$ signatures, BLINCS-128 retains $96.16$\,bits~\cite{blincs_sec}.}
+\tblnote{*Bonsai Regular includes its $+9$\,bit live-slot hit filter ($2^{23}/2^{32}$); at $10^{11}$--$10^{12}$ signatures virtually every live FORS leaf is exposed, leaving only that $9.0$\,bit filter. At their own design caps, Bonsai Regular ($2^{21} \approx 2.10\text{M}$) sits at $162.8$\,bits, Bonsai Custody ($2^{28} \approx 268\text{M}$) at $163.5$\,bits, and leanSPHINCS ($2^{30}$) at $129.8$\,bits. At $3.6\times 10^{11}$ signatures, BLINCS-128 retains $96.16$\,bits~\cite{blincs_sec}.}
 \end{table}
 
 \paragraph{2.\enspace Node width and whole-scheme query bounds.}
@@ -383,7 +381,7 @@ Appendix~\ref{app:matched} (Table~\ref{tab:matched}) separates signing budgets a
 \footnotesize
 \setlength{\tabcolsep}{2.4pt}
 \renewcommand{\arraystretch}{1.09}
-\caption{64\,B hash operation counts (comparable strictly within each primitive group; leanSPHINCS rows count its 32\,B message; BLINCS-128, SLH-DSA, Bonsai \tg{ZPQ-B2SB-160}, leanSPHINCS, and HSS formulas checked in \tg{check\_comparison\_counts.py}; SLH-DSA and HSS means are exact under uniform target digits). BLINCS-128 \tg{Sign (Unc.)} (6,496,636) models the specification's full-tree uncached rebuild (omitting active-leaf/root completion could shave 146 calls); SLH-DSA cached Sign assumes a \emph{full} top-tree cache (internal-only caching adds 570 SHA-2 or 565 SHAKE calls for the active top sibling).}
+\caption{64\,B hash operation counts (comparable strictly within each primitive group; the leanSPHINCS row counts its 32\,B message; BLINCS-128, SLH-DSA, Bonsai \tg{ZPQ-B2SB-160}, leanSPHINCS, and HSS formulas checked in \tg{check\_comparison\_counts.py}; SLH-DSA and HSS means are exact under uniform target digits). BLINCS-128 \tg{Sign (Unc.)} (6,496,636) models the specification's full-tree uncached rebuild (omitting active-leaf/root completion could shave 146 calls); SLH-DSA cached Sign assumes a \emph{full} top-tree cache (internal-only caching adds 570 SHA-2 or 565 SHAKE calls for the active top sibling).}
 \label{tab:intrinsic}
 \begin{tabularx}{\textwidth}{L{31mm} C{9mm} R{12mm} R{15mm} R{14mm} R{14mm} R{13mm} Y}
 \toprule
@@ -405,12 +403,11 @@ Appendix~\ref{app:matched} (Table~\ref{tab:matched}) separates signing budgets a
 \textbf{SLH-DSA-SHAKE-128s} & $2^{64}$ & 7,888 & 289.8k & 2.20M & 1.91M & 2,154 & 16\,KiB full top cache; 2p sign / 1p ver \\
 \midrule
 \rowcolor{warmtint}\multicolumn{8}{l}{\textbf{\textcolor{accent}{Keccak-256}} \textit{(Keccak-$f[1600]$ permutations, 136\,B rate)}} \\
-\textbf{leanSPHINCS} ($2^{30}$) & $2^{30}$ & 7,772 & 271.4k & 525.3k\textsuperscript{\S} & 254.0k\textsuperscript{\S} & \textbf{515} & Exact Ver; 32\,KiB full top cache \\
-\textbf{leanSPHINCS} compact ($2^{32}$) & $2^{32}$ & 6,076 & 2.06M & 2.42M\textsuperscript{\S} & 368.5k\textsuperscript{\S} & 840 & Exact Ver; 128\,KiB full top cache \\
+\textbf{leanSPHINCS} & $2^{30}$ & 7,772 & 271.4k & 525.3k\textsuperscript{\S} & 254.0k\textsuperscript{\S} & \textbf{515} & Exact Ver; 32\,KiB full top cache \\
 \bottomrule
 \end{tabularx}
 \tblnote{\textsuperscript{*}Core 2-pass cached Sign (189,433); 3-pass Sign+Verify adds $+752$ ($+0.40\%$, 190,185).
-\textsuperscript{\S}leanSPHINCS~\cite{leansphincs2026,sphincsart2026} expected Sign counts include its WOTS+C counter searches ($\approx 14{,}670$ trials/layer at $w{=}4$; $\approx 1{,}008$ at $w{=}16$); the compact set derives two secrets per call.
+\textsuperscript{\S}leanSPHINCS~\cite{leansphincs2026} expected Sign counts include its WOTS+C counter searches ($\approx 14{,}670$ trials/layer).
 \textsuperscript{\dag}Bonsai \tg{ZPQ-B2SB-160} (\tg{55798eb}~\cite{bonsai2026}): 64\,B Verify uses $653$ BLAKE2s $+ 33$ BLAKE2b $= 686$ midstate compressions ($654 + 34 = 688$ including per-key midstate setup; $1{,}300 + 37 = 1{,}337$ raw); internal-only cached Sign counts ($177.8\text{k}$ B2s $+ 4.4\text{k}$ B2b $= 182.2\text{k}$ Regular; $286.6\text{k}$ B2s $+ 4.6\text{k}$ B2b $= 291.2\text{k}$ Custody, including $+433$ compressions for the active top leaf's height-0 sibling at $\approx 4{,}141$ WOTS+C trials/layer and $\approx 512$ Regular randomizers) exclude $2\times$ double signing (full leaf+internal top caching---20\,KiB Reg / 2.50\,MiB Cust, as in Rust \tg{Levels}---saves those 433 calls).
 \textsuperscript{\ddag}RFC~8554 HSS/LMS ($h{=}20{+}20$, $w{=}8$ bits/digit = radix 256, 32\,B SHA-256): two initial height-20 trees take $\approx 1.83\times 10^{10}$ SHA-256 compressions including per-leaf PRF seed derivation ($\approx 1.82\times 10^{10}$ excluding seeds); exact 2-level 64\,B Verify DP mean under uniform target digits is $9{,}016.1$ ($4{,}447.1$ LM-OTS steps + $61$ fixed calls per level).}
 \end{table}
@@ -479,8 +476,7 @@ These totals measure hash-core R1CS constraints only---excluding witness routing
 \textbf{BLINCS-128} (\tg{0x5F}) & 752 BLAKE3 & 10,298 & \textbf{7.74M} & \textbf{1.00$\times$} & 1 chip + 372 $Q$-lookups ($\le 127$\,b) \\
 \textbf{Bonsai} (midstate)\textsuperscript{\dag} & 653 B2s + 33 B2b & $\approx$14.7k / 35.9k* & $\approx$10.8M & 1.39$\times$ & 2 chips (B2s+B2b); bind midstate \\
 \textbf{Bonsai} (no midstate)\textsuperscript{\dag} & 1,300 B2s + 37 B2b & $\approx$14.7k / 35.9k* & $\approx$20.5M & 2.64$\times$ & 2 chips; variable public seed \\
-\textbf{leanSPHINCS} ($2^{30}$) & 515 Keccak & 38,400 & 19.8M & 2.55$\times$ & 1 chip; fixed calls; 32\,B message \\
-\textbf{leanSPHINCS} compact ($2^{32}$) & 840 Keccak & 38,400 & 32.3M & 4.17$\times$ & 1 chip; fixed calls; 32\,B message \\
+\textbf{leanSPHINCS} & 515 Keccak & 38,400 & 19.8M & 2.55$\times$ & 1 chip; fixed calls; 32\,B message \\
 \textbf{SLH-DSA-SHA2-128s} & 3,893 (2,193) S256 & 22,187 & 86.4M (48.7M) & 11.15$\times$ (6.28$\times$) & SHA-256 + checksum max \\
 \textbf{SLH-DSA-SHAKE-128s} & 3,854 (2,154) Keccak & 38,400 & 148.0M (82.7M) & 19.11$\times$ (10.68$\times$) & $24{\times}1600$ $\chi$ ANDs over $\mathbb{F}_2$ \\
 \textbf{HSS/LMS} ($20{+}20$) & 16,952 (9,016) S256 & 22,187 & 376.1M (200.0M) & 48.57$\times$ (25.83$\times$) & Stateful ($w{=}8$ b/digit, $V_{\max}{=}8{,}415$) \\
@@ -1026,7 +1022,7 @@ Table~\ref{tab:matched} separates construction choices from budget and hash prim
   \item \textbf{At $q{=}2^{64}$ on Keccak-$f[1600]$ (SHAKE128 vs.\ SHAKE256):}
     An unproved BLINCS-style \tg{HC16} sketch ($w{=}16,\allowbreak L{=}36,\allowbreak \Sigma{=}169,\allowbreak [9^6,12],\allowbreak 16{\times}2^{12}$, SHAKE128 168\,B rate; note $66 + 16{\times}12 = 258$ selector bits exceed 32\,B and use SHAKE XOF output) is $+592$\,B larger than FIPS~205 SLH-DSA-SHAKE-128s (8,448 vs.\ 7,856\,B), uses 1.99M lower-tree+FORS permutations (incomplete cached sign; excludes top-layer active WOTS), cuts mean verify by $20\%$ (1,720 vs.\ 2,154), and cuts provisioned pooled permutations by $2.24\times$ (1,720 vs.\ 3,854).
   \item \textbf{At $q{=}2^{32}$ on Keccak-256:}
-    A non-grinding \tg{HC16} sketch ($[7^3,14], 16{\times}2^{11}$) gives 5,968\,B signatures, 310.0k lower-tree+FORS permutations, and an exact 1,061-permutation verify, beside leanSPHINCS's compact $2^{32}$ set~\cite{sphincsart2026} (grinded WOTS+C, 6,044\,B signatures, 368.5k cached sign permutations, exact 840-permutation verify).
+    A non-grinding \tg{HC16} sketch ($[7^3,14], 16{\times}2^{11}$) gives 5,968\,B signatures, 310.0k lower-tree+FORS permutations, and an exact 1,061-permutation verify, beside a \tg{sphincs.art} exploration set for leanSPHINCS at $2^{32}$~\cite{sphincsart2026} (6,044\,B signatures, 368.5k cached sign permutations, exact 840-permutation verify).
 \end{enumerate}
 
 \begin{table}[!htbp]
@@ -1053,7 +1049,7 @@ SP~800-230 (SHA-2/SHAKE IPD, 16\,B) & $2^{24}$ & 3,856 & --- & --- & --- & --- &
 BLINCS-q64 \tg{HC16} sketch ($[9^6,12]$) & $2^{64}$ & 8,448 & 1.99M* & \textbf{1,720} & \textbf{1,720} & --- & 170.62 \\
 \midrule
 \rowcolor{warmtint}\multicolumn{8}{l}{\textbf{\textcolor{accent}{Group 3: $q{=}2^{32}$ Keccak-256}} \textit{(compact stateless parameter sets)}} \\
-\textbf{leanSPHINCS} compact (grinded WOTS+C) & $2^{32}$ & 6,044 & 368.5k & \textbf{840} & \textbf{840} & --- & 135.50 \\
+leanSPHINCS exploration set (\tg{sphincs.art}) & $2^{32}$ & 6,044 & 368.5k & \textbf{840} & \textbf{840} & --- & 135.50 \\
 BLINCS-q32 \tg{HC16} sketch ($[7^3,14]$) & $2^{32}$ & 5,968 & 310.0k* & 1,061 & 1,061 & --- & 159.38 \\
 \bottomrule
 \end{tabularx}
