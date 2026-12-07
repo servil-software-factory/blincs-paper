@@ -416,12 +416,14 @@ def main() -> None:
     assert q1_prf == (1 << 31) * 4096 + N_WOTS * 32 + Q_CAP
     assert q1_online == 2097152 + 16385 * Q_CAP
     assert q_key_online == 65536 + 384 * Q_CAP
-    # Exact-rational grinding exhaustion failure bounds:
-    # (1 - 2^-14)^(2^32) <= exp(-2^18) < 2^-378205, (1 - P_wots)^(2^21) <= exp(-P_wots * 2^21) < 2^-968.49
+    # Exact-rational grinding exhaustion failure bounds using -ln(1-x) > x + x^2/2 (for 0 < x < 1):
+    #   -2^32 * ln(1 - 2^-14) > 2^32 * (2^-14 + 2^-29) = 2^18 + 8 > 378,205 * ln(2)
+    #   -2^21 * ln(1 - P_wots) > 2^21 * (P_wots + P_wots^2 / 2) > 968.49 * ln(2)
     # Using ln(2) < 69314718056 / 10^11 (exact: 0.6931471805599453...):
     ln2_ub = F(69314718056, 10 ** 11)
-    check(F(1 << (32 - GF_BITS)) > 378205 * ln2_ub, "FORS ctr_f exhaustion < 2^-378,205")
-    check(P_WOTS * (1 << CTR_W_BITS) > F(96849, 100) * ln2_ub, "WOTS+C ctr_w exhaustion < 2^-968.49")
+    p_f = F(1, GF_INV)
+    check((1 << 32) * (p_f + p_f * p_f / 2) > 378205 * ln2_ub, "FORS ctr_f exhaustion < 2^-378,205")
+    check((1 << CTR_W_BITS) * (P_WOTS + P_WOTS * P_WOTS / 2) > F(96849, 100) * ln2_ub, "WOTS+C ctr_w exhaustion < 2^-968.49")
     q3_fors = M_BINS * K_FORS * T_LEAVES
     q3_step = N_WOTS * L_WOTS
     q3_wots = q3_step * (W_WOTS - 1)
