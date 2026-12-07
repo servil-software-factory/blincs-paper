@@ -183,43 +183,43 @@ Any 16\,B-node scheme (BLINCS-128 \tg{0x5F}, SLH-DSA-128s/f, SP~800-230) has a $
 \paragraph{3.\enspace Hash-primitive cryptanalysis and security margins.}
 SLH-DSA, SP~800-230, and HSS/LMS rely on SHA-256, SHA-512, or Keccak-$f[1600]$ (SHAKE256); leanSPHINCS relies on Keccak-256; Bonsai switched in December~2026 from SHA-256/512 to BLAKE2s-256 and BLAKE2b-512 (RFC~7693~\cite{blake2spec,bonsai2026}); and BLINCS relies on unmodified BLAKE3~\cite{blake3spec}. No full-primitive collision or preimage attack is known on SHA-256, SHA-512, SHA-3/Keccak, or the BLAKE/\allowbreak BLAKE2/\allowbreak BLAKE3 family. Bare round integers are not comparable across families because per-round diffusion differs sharply: one BLAKE2 or BLAKE3 round (analogous to a ChaCha double-round) mixes all 16 state words through two parallel quarter-round layers, whereas a SHA-256 step updates two of eight words.
 
-BLAKE3 descends from the ARX lineage Salsa20 (2005) $\to$ ChaCha20 (2008) $\to$ BLAKE (2008, SHA-3 finalist) $\to$ BLAKE2 (2012) $\to$ BLAKE3 (2020)~\cite{hashsurvey2026}. In NIST's final SHA-3 report~\cite[p.~5]{nistir7896}, NIST assessed 14-round SHA-3 finalist BLAKE (not 7-round BLAKE3; BLAKE2 and BLAKE3 subsequently reduced compression rounds $14 \to 10 \to 7$~\cite{blake3spec}) as having a ``very large security margin'' (alongside Keccak) and noted that published cryptanalysis on BLAKE ``appears to have a great deal of depth, while the cryptanalysis on Keccak has somewhat less depth.'' Table~\ref{tab:hash_crypt} separates reduced-round collision results strictly by attack model. Published cryptanalysis does not establish a security ordering between full SHA-256 and full BLAKE3 in either direction, nor do ordinary fixed-IV reduced-round collisions directly quantify keyed target-collision margins; concrete BLINCS-128 bounds remain conditional on unmodified BLAKE3 meeting the properties stated in~\cite{blincs_sec}.
+BLAKE3 descends from the ARX lineage Salsa20 (2005) $\to$ ChaCha20 (2008) $\to$ BLAKE (2008, SHA-3 finalist) $\to$ BLAKE2 (2012) $\to$ BLAKE3 (2020)~\cite{hashsurvey2026}. In NIST's final SHA-3 report~\cite[p.~5]{nistir7896}, NIST assessed 14-round SHA-3 finalist BLAKE (not 7-round BLAKE3; BLAKE2 and BLAKE3 subsequently reduced compression rounds $14 \to 10 \to 7$~\cite{blake3spec}) as having a ``very large security margin'' (alongside Keccak) and noted that published cryptanalysis on BLAKE ``appears to have a great deal of depth, while the cryptanalysis on Keccak has somewhat less depth.'' Table~\ref{tab:hash_crypt} lists, for each primitive, the furthest reduced-round collision reported from the standard IV with time~$\times$~memory below the generic collision cost. Published cryptanalysis does not establish a security ordering between full SHA-256 and full BLAKE3 in either direction, nor do ordinary fixed-IV reduced-round collisions directly quantify keyed target-collision margins; concrete BLINCS-128 bounds remain conditional on unmodified BLAKE3 meeting the properties stated in~\cite{blincs_sec}.
 
 \begin{table}[!htbp]
 \centering
 \footnotesize
-\setlength{\tabcolsep}{3.0pt}
+\setlength{\tabcolsep}{4.0pt}
 \renewcommand{\arraystretch}{1.10}
-\caption{Reported reduced-round collision boundaries by attack model across hash primitives used in compared schemes (strictly separating standard-IV collisions, attacker-chosen-IV compression collisions, and exploratory benchmark tracks).}
+\caption{Furthest reported reduced-round collisions on the hash primitives used in compared schemes (ordinary collisions from the standard IV, time~$\times$~memory below the generic collision cost).}
 \label{tab:hash_crypt}
-\begin{tabularx}{\textwidth}{L{22mm} L{54mm} L{41mm} Y}
+\begin{tabularx}{\textwidth}{L{31mm} L{33mm} L{31mm} Y}
 \toprule
-\textbf{Primitive} & \textbf{Standard-IV Ordinary Collisions} & \textbf{Attacker-Chosen IV (SFS)} & \textbf{HashSmash Exploratory Track~\cite{hashsmash2026}} \\
+\textbf{Primitive} & \textbf{Furthest Collision} & \textbf{Cost (Time, Memory)} & \textbf{Status} \\
 \midrule
 \textbf{SHA-256} (64 steps) &
-  Practical: 31 steps~\cite{li2024sha256p}; 38-step 2-block exhibited in 53 GPU-h ($\sim$10\% of $2^{54.8}$ exp.\ comp., $2^{57.5}$ table)~\cite{goldzweig2026sha256}; estimated 39-step cost $2^{98.7}$ comp.\ in 1\,MiB memory~\cite{porechna2026sha256} &
-  Practical semi-free-start: 39 steps~\cite{li2024sha2sfs} &
-  Steps 37/38 \\
+  39 steps &
+  $2^{98.7}$, 1\,MiB &
+  Estimated~\cite{porechna2026sha256}; 38 steps exhibited in 53 GPU-h~\cite{goldzweig2026sha256}; 31 steps exhibited~\cite{li2024sha256p} \\
 \textbf{SHA-512} (80 steps) &
-  Practical: 28 steps~\cite{li2024sha2sfs}; estimated 39-step cost $2^{101}$ comp.\ (vs.\ $2^{128}$ 256-bit / $2^{256}$ full; extended in~\cite{porechna2026sha256}) &
-  Practical semi-free-start: 39 steps~\cite{dobraunig2015sha512} &
-  --- \\
-\textbf{SHAKE256 / SHA3-256} (24 rounds) &
-  Theoretical 6-round SHAKE256 collision at $2^{232.29}$ (512-bit output regime)~\cite{zhang2024shake256}; practical 5-round SHA3-256 collision~\cite{guo2019sha3} &
-  --- &
-  SHA3-256 rounds 5/6 \\
-\textbf{BLAKE2s/2b} (10 / 12 rounds) &
-  No full-round collision known~\cite{blake2spec,hashsurvey2026}; shares BLAKE/BLAKE3 ARX compression lineage (10/12 rounds vs.\ 7 in BLAKE3) &
-  --- &
-  --- \\
+  39 steps &
+  $2^{101}$, small memory &
+  Estimated~\cite{porechna2026sha256}; 28 steps exhibited~\cite{li2024sha2} \\
+\textbf{SHA3-256 / SHAKE256} (24 rounds) &
+  5 rounds (SHA3-256) &
+  Practical &
+  Exhibited~\cite{guo2019sha3} \\
+\textbf{BLAKE2s / BLAKE2b} (10 / 12 rounds) &
+  2.5 rounds of the parent BLAKE-256 / BLAKE-512 &
+  $2^{112}$ / $2^{224}$, negligible memory &
+  Estimated~\cite{lixu2009blake}, as tabulated in~\cite[Table~8]{nistir7896} \\
 \hlrow
 \textbf{BLAKE3} (7 rounds) &
-  2 rounds (exploratory multi-chunk manifest at \tg{0350ee27}: $2^{62.62}$ total time, $2^{54}$ preproc., $\approx 36$\,MiB memory on $1024t{+}55$ vs.\ $1024t{+}63$\,B~\cite{hashsmash2026}; 2-round trails in~\cite[\S4.4]{blake3spec}); none reaching 3 rounds in surveyed sources &
-  --- &
-  Rounds 1/2 \\
+  2 rounds &
+  $2^{62.62}$, $\approx 36$\,MiB &
+  Benchmark candidate at \tg{0350ee27}~\cite{hashsmash2026}; 2-round trails in~\cite[\S4.4]{blake3spec} \\
 \bottomrule
 \end{tabularx}
-\tblnote{A dash (``---'') denotes no published result or active track in surveyed sources (absence of reported analysis, not evidence of resistance). Theoretical cost estimates (SHA-256/512 39-step, SHAKE256 6-round) are distinct from exhibited practical collisions; AES-128 / Even--Mansour (FAEST) is a cipher/key-search primitive outside this hash-collision table.}
+\tblnote{Exhibited entries come with a published colliding message pair; estimated entries are cost analyses. AES-128 / Even--Mansour (FAEST) is a cipher/key-search primitive outside this hash-collision table.}
 \end{table}
 
 \paragraph{4.\enspace Key separation and BUFF binding.}
@@ -1176,14 +1176,11 @@ D.~Porechna, J.~Benisek, M.~Travers, B.~Carpenter, P.~Olovsson, D.~Kuthoore, and
 \bibitem{li2024sha256p}
 Y.~Li, F.~Liu, G.~Wang, X.~Dong, and S.~Sun, ``The First Practical Collision for 31-Step SHA-256,'' \emph{ASIACRYPT 2024}, pp.~237--266, \url{https://doi.org/10.1007/978-981-96-0941-3_8}.
 
-\bibitem{li2024sha2sfs}
+\bibitem{li2024sha2}
 Y.~Li, F.~Liu, and G.~Wang, ``New Records in Collision Attacks on SHA-2,'' \emph{EUROCRYPT 2024}, pp.~158--186, \url{https://doi.org/10.1007/978-3-031-58716-0_6} (ePrint 2024/349).
 
-\bibitem{dobraunig2015sha512}
-C.~Dobraunig, M.~Eichlseder, and F.~Mendel, ``Analysis of SHA-512/224 and SHA-512/256,'' \emph{ASIACRYPT 2015}, LNCS~9453, pp.~612--630, 2015 (39-step SHA-512 practical SFS collision).
-
-\bibitem{zhang2024shake256}
-R.~Zhang, Q.~Hou, and G.~Liu, ``Improved Collision Attacks on Round-Reduced SHAKE256 and SHA-3,'' \emph{CRYPTO 2024}, \emph{IACR ePrint Archive} 2024/1136, 2024, \url{https://eprint.iacr.org/2024/1136}.
+\bibitem{lixu2009blake}
+J.~Li and L.~Xu, ``Attacks on Round-Reduced BLAKE,'' \emph{IACR ePrint Archive} 2009/238, 2009, \url{https://eprint.iacr.org/2009/238}.
 
 \bibitem{guo2019sha3}
 J.~Guo, G.~Liao, G.~Liu, M.~Liu, K.~Qiao, and L.~Song, ``Practical Collision Attacks against Round-Reduced SHA-3,'' \emph{IACR ePrint Archive} 2019/147, 2019, \url{https://eprint.iacr.org/2019/147}.
