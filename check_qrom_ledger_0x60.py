@@ -432,7 +432,7 @@ def main() -> None:
     e_tries = float(F(N, SLICE_WOTS))
     print(f"N_wots = {N_WOTS:,}, q2_tcr = {q2_tcr:,} (~2^{log2(q2_tcr):.2f}), q1_online = 2,097,152 + 16,385*q_s")
     print(f"|S_{{64,4,68}}| = {SLICE_WOTS:,} (~2^{log2(SLICE_WOTS):.2f}, density ~2^{log2(SLICE_WOTS)-128:.2f}, E[tries] = {e_tries:,.2f})")
-    print(f"KeyGen = {KG_COMPS:,}, Sign(non-grind,64B) = {SIGN_NONGRIND+2:,}, Sign(mean,64B) = {SIGN_NONGRIND+2+16384+3*3124:,}, Verify(64B) = {V_BASE+1}")
+    print(f"KeyGen = {KG_COMPS:,}, Sign(non-grind,64B) = {SIGN_NONGRIND+2:,}, Sign(mean,64B) = {SIGN_NONGRIND+2+GF_INV+round(D_LAYERS*e_tries):,}, Verify(64B) = {V_BASE+1}")
 
     occ_checks = [
         ("U=1, n=10^9 (exact i.i.d. + 14b)",         avg_itsr_eff(1, Q_CAP), 13183),
