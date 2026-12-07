@@ -575,7 +575,7 @@ def main():
         147.8, 113.9, 64.8, 18.7, 9.0, 9.0
     ]
 
-    # leanSPHINCS (leanVM lean_sphincs @ 56f4864c: 2^30, FORS 24x2^10, WOTS+C w=4 v=64 T=128, layers 8+8+10)
+    # leanSPHINCS (EIP-8141; leanVM lean_sphincs @ f26be5b1: 2^30, FORS 24x2^10, WOTS+C w=4 v=64 T=128, layers 8+8+10)
     # and leanSPHINCS compact (sphincs.art @ 60e1821e: 2^32, FORS 21x2^11, WOTS+C w=16 v=32 T=301, layers 8+8+12).
     # Keccak-256 with 136 B rate: an r-byte input costs r // 136 + 1 permutations; addressed inputs start with 48 B.
     def keccak256_perms(n_bytes: int) -> int:
