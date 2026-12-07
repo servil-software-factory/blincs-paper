@@ -27,8 +27,10 @@ TSVs, hardware-wallet timings, and zk.golf records are transcribed constants, no
      BLINCS_COMPARISON.tex against transcribed measurements.
 """
 
+import decimal
 import math
 import random
+import statistics
 from fractions import Fraction
 
 
@@ -431,15 +433,21 @@ def main():
     # 32 B msg check matching valargroup/bonsai CHANGELOG.md v0.4.0 ("654 BLAKE2s and 33 BLAKE2b")
     assert (bon_b2s_mid + 1, b2b_comps(80 + 32) + b2b_comps(128) + (b2b_comps(510) - 1) + 3 * (b2b_comps(1210) - 1) + 1) == (654, 33)
     # Bonsai ZPQ-B2SB-160 KeyGen & cached/uncached Sign expected counts (64 B msg, midstate cached)
+    # Full leaf+internal top-tree cache omits the height-0 top-leaf sibling (424 B2s + 9 B2b = 433 comps);
+    # internal-only top-tree cache (10 KiB Reg / 1.25 MiB Cust, matching BLINCS's internal-only convention) adds +433.
     bon_kg_reg = (512 * 424 + 511 + 7) + (512 * 9 + 7 * 2 + 6)
     bon_kg_cus = (65536 * 424 + 65535) + (65536 * 9 + 6)
-    bon_sign_reg_b2s = 18 * 3071 + 3 * 285 + 3 * (1 + 4141) + 2 * (128 * 424 + 128)
-    bon_sign_reg_b2b = 3 + 2 * (128 * 9 + 2) + 1 + 512 * 4
-    bon_sign_cus_b2s = 18 * 3071 + 3 * 285 + 3 * (1 + 4141) + 2 * (256 * 424 + 255)
-    bon_sign_cus_b2b = 3 + 2 * (256 * 9) + 1 + 1 * 4
+    bon_sign_reg_b2s_full = 18 * 3071 + 3 * 285 + 3 * (1 + 4141) + 2 * (128 * 424 + 128)
+    bon_sign_reg_b2b_full = 3 + 2 * (128 * 9 + 2) + 1 + 512 * 4
+    bon_sign_cus_b2s_full = 18 * 3071 + 3 * 285 + 3 * (1 + 4141) + 2 * (256 * 424 + 255)
+    bon_sign_cus_b2b_full = 3 + 2 * (256 * 9) + 1 + 1 * 4
+    bon_sign_reg_b2s = bon_sign_reg_b2s_full + 424
+    bon_sign_reg_b2b = bon_sign_reg_b2b_full + 9
+    bon_sign_cus_b2s = bon_sign_cus_b2s_full + 424
+    bon_sign_cus_b2b = bon_sign_cus_b2b_full + 9
     assert (round(bon_kg_reg / 1e3, 1), round(bon_kg_cus / 1e6, 2)) == (222.2, 28.44)
-    assert (round((bon_sign_reg_b2s + bon_sign_reg_b2b) / 1e3, 1), round((bon_sign_cus_b2s + bon_sign_cus_b2b) / 1e3, 1)) == (181.7, 290.8)
-    assert (round((bon_kg_reg + bon_sign_reg_b2s + bon_sign_reg_b2b) / 1e3, 1), round((bon_kg_cus + bon_sign_cus_b2s + bon_sign_cus_b2b) / 1e6, 2)) == (404.0, 28.73)
+    assert (round((bon_sign_reg_b2s + bon_sign_reg_b2b) / 1e3, 1), round((bon_sign_cus_b2s + bon_sign_cus_b2b) / 1e3, 1)) == (182.2, 291.2)
+    assert (round((bon_kg_reg + bon_sign_reg_b2s_full + bon_sign_reg_b2b_full) / 1e3, 1), round((bon_kg_cus + bon_sign_cus_b2s_full + bon_sign_cus_b2b_full) / 1e6, 2)) == (404.0, 28.73)
     # Historical SHA-2 Bonsai (for Table 11 footnote & M33 sensitivity illustration)
     bon_v256_mid = 18 + 3 * sha256_comps(86) + 3 * 139
     bon_v512_mid = sha512_comps(144) + sha512_comps(128) + 180 + sha512_comps(382) + 3 * sha512_comps(1082) + 32
@@ -545,13 +553,20 @@ def main():
             fmt_x100(exact_floor_neg_log2_x100(l5f.avg_itsr_u1_exact(10 ** 12, Fraction(1, 1 << 35), 350, True)))) == (
         "168.27", "161.10", "151.56", "114.78", "96.16", "78.03"
     )
-    # Bonsai Custody & Regular Poisson average-slot estimates across Table 3 absolute counts (10^7 .. 10^12)
+    # Bonsai Custody & Regular exact finite-PGF Poisson average-slot estimates across Table 3 (10^7 .. 10^12)
     def fors_avg_slot_poisson_any(h_live: int, h_total: int, q_s: int, k: int, a: int) -> float:
-        lam = q_s / (1 << h_live)
-        if lam <= 2000:
-            return fors_avg_slot_poisson(h_live, h_total, q_s, k, a, r_cap=max(200, int(2.1 * lam) + 150))
-        cov = (1.0 - math.exp(-lam / (1 << a))) ** k
-        return -(math.log(cov) - (h_total - h_live) * math.log(2.0)) / math.log(2.0)
+        with decimal.localcontext() as ctx:
+            ctx.prec = 80
+            lam = decimal.Decimal(q_s) / decimal.Decimal(1 << h_live)
+            one = decimal.Decimal(1)
+            q_leaf = one - one / decimal.Decimal(1 << a)
+            s_val, q_pow = decimal.Decimal(0), one
+            for j in range(k + 1):
+                term = decimal.Decimal(math.comb(k, j)) * (-lam * (one - q_pow)).exp()
+                s_val = s_val + term if (j % 2 == 0) else s_val - term
+                q_pow *= q_leaf
+            assert s_val > 0
+            return float(-(s_val.ln() / decimal.Decimal(2).ln()) + decimal.Decimal(h_total - h_live))
 
     assert [round(fors_avg_slot_poisson_any(32, 32, q, 18, 10), 1) for q in (10**7, 10**8, 10**9, 10**10, 10**11, 10**12)] == [
         179.3, 169.1, 154.3, 130.7, 91.9, 40.6
@@ -560,12 +575,13 @@ def main():
         147.8, 113.9, 64.8, 18.7, 9.0, 9.0
     ]
 
-    # Whole-scheme classical Thm 2 (through 1 MiB and 16 MiB) & QROM Thm 5 checks quoted in BLINCS_COMPARISON.tex §1.2
+    # Whole-scheme classical Thm 2 (through 1 MiB and 16 MiB), Cor 4 MU classical, & QROM Thm 5 checks
     cm_16m = b3_comps(16 << 20)
-    assert fmt_x100(exact_floor_neg_log2_x100(l5f.thm2_classical(1 << 64, Q_CAP, 17407)[3])) == "62.41"
-    assert fmt_x100(exact_floor_neg_log2_x100(l5f.thm2_classical(1 << 126, Q_CAP, 17407)[3])) == "0.41"
-    assert fmt_x100(exact_floor_neg_log2_x100(l5f.thm2_classical(1 << 64, Q_CAP, cm_16m)[3])) == "62.41"
-    assert fmt_x100(exact_floor_neg_log2_x100(l5f.thm2_classical(1 << 126, Q_CAP, cm_16m)[3])) == "0.41"
+    assert fmt_x100(exact_floor_neg_log2_x100(l5f.thm2_classical(1 << 64, Q_CAP, 17407)[3])) == "62.99"
+    assert fmt_x100(exact_floor_neg_log2_x100(l5f.thm2_classical(1 << 126, Q_CAP, 17407)[3])) == "0.99"
+    assert fmt_x100(exact_floor_neg_log2_x100(l5f.thm2_classical(1 << 64, Q_CAP, cm_16m)[3])) == "62.99"
+    assert fmt_x100(exact_floor_neg_log2_x100(l5f.thm2_classical(1 << 126, Q_CAP, cm_16m)[3])) == "0.99"
+    assert fmt_x100(exact_floor_neg_log2_x100(l5f.cor4_mu_classical(1 << 40, 1 << 64, (1 << 40) * Q_CAP, 17407)[4])) == "48.99"
     assert fmt_x100(exact_floor_neg_log2_x100(l5f.thm5_sharp(1, Q_CAP, Q_CAP, 1 << 40, 1))) == "44.99"
     assert fmt_x100(exact_floor_neg_log2_x100(l5f.thm5_sharp(1, Q_CAP, Q_CAP, 1 << 40, 17407))) == "44.99"
     assert fmt_x100(exact_floor_neg_log2_x100(l5f.thm5_sharp(1, Q_CAP, Q_CAP, 1 << 60, 1))) == "4.99"
@@ -645,7 +661,9 @@ def main():
     bon_hi_raw = bon_hi_slice + bon_grind_bits
     assert (round(bon_bits_slice, 1), round(bon_lo_slice, 1), round(bon_hi_slice, 1)) == (44.1, 43.9, 44.3)
     assert (round(bon_bits_raw, 1), round(bon_lo_raw, 1), round(bon_hi_raw, 1)) == (56.1, 55.9, 56.3)
-    print(f"  {'Bonsai WOTS+C':18s}: -log2(mean P_s) = {bon_bits_slice:.2f} b [{bon_lo_slice:.2f}, {bon_hi_slice:.2f}] in-slice (+{bon_grind_bits:.2f} b grind = {bon_bits_raw:.2f} b [{bon_lo_raw:.2f}, {bon_hi_raw:.2f}] raw)")
+    bon_median_raw = -math.log2(statistics.median(ps_bon_slice)) + bon_grind_bits
+    assert round(bon_median_raw, 1) == 61.4
+    print(f"  {'Bonsai WOTS+C':18s}: -log2(mean P_s) = {bon_bits_slice:.2f} b [{bon_lo_slice:.2f}, {bon_hi_slice:.2f}] in-slice (+{bon_grind_bits:.2f} b grind = {bon_bits_raw:.2f} b [{bon_lo_raw:.2f}, {bon_hi_raw:.2f}] raw; median = {bon_median_raw:.2f} b)")
 
     # Classic 128-bit WOTS+ (L=35) and 2-segment WOTS+CS (L=36, 64+64b) on 5,000 pairs
     rng_w = random.Random(13073)
@@ -679,7 +697,7 @@ def main():
     assert (bon_v256_raw * 1150 + bon_v512_raw * 3600 + 30000) == 2704200
     assert round((bon_b2s_mid * 1553 + bon_b2b_mid * 3600 + 30000) / 1e5, 1) == 11.6
     assert round((bon_b2s_raw * 1553 + bon_b2b_raw * 3600 + 30000) / 1e5, 1) == 21.8
-    assert round((bon_sign_reg_b2s * 1553 + bon_sign_reg_b2b * 3600) / 1e8, 2) == 2.91
+    assert round((bon_sign_reg_b2s * 1553 + bon_sign_reg_b2b * 3600) / 1e8, 2) == 2.92
 
     avg_it, rank0_it = peel_work_stats(T5f, 48, 108, 8, 128)
     v_avg = (ver5f_fixed * 805 + (4 * 108) * 675.2 + 4 * avg_it * 14 + 25000) * 1.35 / 1e5

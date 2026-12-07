@@ -276,7 +276,7 @@ def thm2_classical(qc: int, qs: int, cm: int) -> tuple[F, F, F, F]:
     R1 = 3 + qs * (2 * cm + 3)
     Rpriv = 2 + qs * (1 + cm)
     A1 = avg_itsr_multi_user(1, Q_CAP) if qs == Q_CAP else avg_itsr_u1_exact(qs, F(1, M_BINS), 180, True)
-    t128 = F(3 * qc + C128 + W128, N)
+    t128 = F(2 * qc + C128 + W128, N)
     tfors = F(qc + 1, 1) * A1
     t256 = F(
         comb(R1, 2) + 2 * R1 + qs * qs * (cm + 2)
@@ -284,6 +284,22 @@ def thm2_classical(qc: int, qs: int, cm: int) -> tuple[F, F, F, F]:
         D,
     )
     return t128, tfors, t256, min(F(1), t128 + tfors + t256)
+
+
+def cor4_mu_classical(U: int, qc: int, s: int, cm: int, n_val: int = Q_CAP) -> tuple[F, F, F, F, F]:
+    q0 = qc + 4 + cm
+    RU = 3 * U + s * (2 * cm + 3)
+    Rpriv = 2 * U + s * (1 + cm)
+    A_U = avg_itsr_multi_user(U, n_val)
+    tpk = F(comb(U, 2), N)
+    t128 = F(2 * qc + C128 + W128, N)
+    tfors = F(qc + 1, 1) * A_U
+    t256 = F(
+        comb(RU, 2) + 2 * U * RU + s * s * (cm + 2)
+        + q0 * (Rpriv + s * (cm + 2) + 3 * U) + s * (cm + 3) * qc,
+        D,
+    )
+    return tpk, t128, tfors, t256, min(F(1), tpk + t128 + tfors + t256)
 
 
 def thm5_sharp(U: int, n_val: int, s: int, Q: int, cm: int) -> F:
@@ -418,7 +434,7 @@ if __name__ == "__main__":
     # Classical overrun inverse leading coeff check at 360B (|M| <= 1 MiB)
     qs_over = 360_000_000_000
     cm_1m = 17407
-    lead_over = F(3, N) + avg_itsr_u1_exact(qs_over, F(1, M_BINS), 180, True) + F(
+    lead_over = F(2, N) + avg_itsr_u1_exact(qs_over, F(1, M_BINS), 180, True) + F(
         (2 + qs_over * (1 + cm_1m)) + qs_over * (cm_1m + 2) + 3 + qs_over * (cm_1m + 3), D
     )
     check(exact_floor_neg_log2_x100(lead_over) == 9616, "360B overrun inv leading coeff must be 2^96.16")
@@ -426,16 +442,16 @@ if __name__ == "__main__":
 
     print("\n=== Section 4.3: Theorem 2 Classical Ideal-f_B3 Ledger (q_s = 10^10) ===")
     expected_thm2 = [
-        (64, 1, 6241, 7351, 15561, 6241),
-        (64, 17407, 6241, 7351, 14310, 6241),
-        (80, 1, 4641, 5751, 13961, 4641),
-        (96, 1, 3041, 4151, 12361, 3041),
-        (112, 1, 1441, 2551, 10761, 1441),
-        (120, 1, 641, 1751, 9961, 641),
-        (120, 17407, 641, 1751, 8710, 641),
-        (124, 1, 241, 1351, 9561, 241),
-        (126, 1, 41, 1151, 9361, 41),
-        (126, 17407, 41, 1151, 8110, 41),
+        (64, 1, 6299, 7351, 15561, 6299),
+        (64, 17407, 6299, 7351, 14310, 6299),
+        (80, 1, 4699, 5751, 13961, 4699),
+        (96, 1, 3099, 4151, 12361, 3099),
+        (112, 1, 1499, 2551, 10761, 1499),
+        (120, 1, 699, 1751, 9961, 699),
+        (120, 17407, 699, 1751, 8710, 699),
+        (124, 1, 299, 1351, 9561, 299),
+        (126, 1, 99, 1151, 9361, 99),
+        (126, 17407, 99, 1151, 8110, 99),
     ]
     for qc_exp, cm, e128, efors, e256, etot in expected_thm2:
         t128, tfors, t256, tot = thm2_classical(1 << qc_exp, Q_CAP, cm)
@@ -444,6 +460,12 @@ if __name__ == "__main__":
         check(exact_floor_neg_log2_x100(t256) == e256, f"Table 3 256b mismatch at 2^{qc_exp}, cm={cm}")
         check(exact_floor_neg_log2_x100(tot) == etot, f"Table 3 TOT mismatch at 2^{qc_exp}, cm={cm}")
         print(f"  q_c=2^{qc_exp:3d} cm={cm:5d}: 128b={fmt_prob(t128):>10}  FORS={fmt_prob(tfors):>10}  256b={fmt_prob(t256):>11}  TOT={fmt_prob(tot):>10}")
+
+    # Corollary 4 direct multi-user classical ledger (U = 2^40, s = 2^40 * 10^10, |M| <= 1 MiB)
+    for qc_exp, cm, e_mu in [(64, 17407, 4899), (80, 1, 4659)]:
+        _, _, _, _, mu_tot = cor4_mu_classical(1 << 40, 1 << qc_exp, (1 << 40) * Q_CAP, cm)
+        check(exact_floor_neg_log2_x100(mu_tot) == e_mu, f"Corollary 4 MU mismatch at q_c=2^{qc_exp}, cm={cm}")
+        print(f"  Cor 4 U=2^40 q_c=2^{qc_exp} cm={cm}: TOT={fmt_prob(mu_tot)}")
 
     print("\n=== Section 5.3 & Appendix C: Theorem 5 & Theorem C.1 QROM Ledger (n = 10^10) ===")
     cases = [
@@ -474,11 +496,20 @@ if __name__ == "__main__":
         check(exact_floor_neg_log2_x100(p) == eai, f"Appendix D AI-QROM mismatch at S_adv=2^{S_adv.bit_length()-1}")
         print(f"  S_adv=2^{S_adv.bit_length()-1:<2}  AI-QROM bound {fmt_prob(p):>11}")
 
-    # Appendix B full-budget EO ledger sanity check (s = 10^10, short-message 3-pass cached Sign, q_c = 0)
-    sigma_full = (KG_COMPS + 1) + Q_CAP * (SIGN_VER_FIXED + 3) + 2 * (V_BASE + 1)
-    eo_ledger_full = F(6 * sigma_full * (sigma_full + 1) + comb(sigma_full, 2), N)
-    check(exact_floor_neg_log2_x100(F(1, sigma_full)) == 5075, "sigma_full floor 50.75 (~50.76 nearest)")
-    check(exact_floor_neg_log2_x100(eo_ledger_full) == 2378, "Appendix B full-budget EO ledger floor 23.78 (~23.79 nearest)")
+    # Appendix B tightened full-budget EO ledger sanity checks (s = 10^10, short-message 3-pass cached Sign)
+    sigma_hon = (KG_COMPS + 1) + Q_CAP * (SIGN_VER_FIXED + 3)
+    N08 = (1 << 14) + 384 * Q_CAP
+    check(exact_floor_neg_log2_x100(F(1, sigma_hon)) == 5075, "sigma_hon floor 50.75 (~50.76 nearest)")
+    for qc_val, exp_eo in [(0, 5097), (1 << 40, 3265), (1 << 60, 518)]:
+        q_ext = qc_val + (V_BASE + 1)
+        sig_tot = sigma_hon + q_ext
+        eo_bound = (
+            thm2_classical(qc_val, Q_CAP, 1)[3]
+            + F(6 * q_ext * (q_ext + 1) + 24 * q_ext * sigma_hon + 9 * sigma_hon + (q_ext + 4 * Q_CAP) * (q_ext + N08), N)
+            + F(q_ext * (q_ext + Q_CAP) * Q_CAP, 1 << 195)
+            + F(comb(sig_tot, 2) + 3 * sig_tot * (sig_tot + 1) + (Q_CAP + 1) * (qc_val + 2 * Q_CAP + 3) + 6144 * N08 * N08, D)
+        )
+        check(exact_floor_neg_log2_x100(eo_bound) == exp_eo, f"Appendix B tightened EO ledger mismatch at q_c={qc_val}: got {exact_floor_neg_log2_x100(eo_bound)}, expected {exp_eo}")
 
     # Appendix D.2 classical AI-ROM sanity check (S_adv = 2^40, q_c = 2^64, s = 10^10, cm = 1)
     r_d2 = 1 << 40

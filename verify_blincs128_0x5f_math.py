@@ -631,7 +631,7 @@ def thm2_classical_total(A1: Fraction, q_c: int, n_sig: int, c_max: int) -> Frac
     R_priv = 2 + n_sig * (1 + c_max)
     return (
         Fraction(q_c + 1) * A1
-        + Fraction(3 * q_c + C128 + W128, N)
+        + Fraction(2 * q_c + C128 + W128, N)
         + Fraction(comb(R1, 2) + 2 * R1 + n_sig * n_sig * (c_max + 2), D)
         + Fraction(q0 * (R_priv + n_sig * (c_max + 2) + 3) + n_sig * (c_max + 3) * q_c, D)
     )
@@ -1087,7 +1087,7 @@ def main() -> None:
     alpha = Fraction(1, 1 << H_TOT)
     A1 = exact_single_user_avg_itsr(10**10, alpha, 45)
     assert exact_floor_neg_log2_x100(A1) == 13751
-    for q_exp, expected_x100 in [(64, 6241), (120, 641), (124, 241), (126, 41)]:
+    for q_exp, expected_x100 in [(64, 6299), (120, 699), (124, 299), (126, 99)]:
         p_1mib = thm2_classical_total(A1, 1 << q_exp, 10**10, 17407)
         assert exact_floor_neg_log2_x100(p_1mib) == expected_x100
 
@@ -1098,7 +1098,7 @@ def main() -> None:
     assert inv_lead_360b <= Fraction(1, 1 << 96)
     e_360b = exact_floor_neg_log2_x100(inv_lead_360b)
     assert e_360b >= 9616, f"360B overrun floor={e_360b}"
-    print(f"[OK] Classical spot certs: U=1 avg-ITSR=137.51 b, Thm2(1MiB)=62.41/6.41/2.41/0.41, 360B overrun={e_360b/100:.2f} b (>= 96.00 b)")
+    print(f"[OK] Classical spot certs: U=1 avg-ITSR=137.51 b, Thm2(1MiB)=62.99/6.99/2.99/0.99, 360B overrun={e_360b/100:.2f} b (>= 96.00 b)")
 
     # 11. Row- and field-bound traceability check against BLINCS_SPEC.tex
     if not args.no_tex:
