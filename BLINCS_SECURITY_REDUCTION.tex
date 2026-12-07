@@ -18,7 +18,7 @@ We analyze BLINCS-128 (\SuiteID, \PID), a stateless hash-based signature scheme 
 
 \begin{blincscallout}
 \textbf{\sffamily\color{ink}Normative specification pin.} \emph{BLINCS-128 Specification} (6 December 2026), \tgu{BLINCS_SPEC.pdf}~\cite{blincs_spec}, BLAKE3-256:\\
-\hx{9bb7f5ae434c38fa05c02d03e8b233081c4d1229d66abe7493095410d1fc905e}
+\hx{a310c132895c56e47f2abe3d8c1d43937334722c0a36f808413e2fe7dd73ce0e}
 \end{blincscallout}
 
 \section{Functional Abstraction of BLINCS-128}
@@ -540,7 +540,7 @@ Rather than modeling arbitrary-length keyed BLAKE3 as a monolithic variable-inpu
 f_{\mathrm{B3}} : \mathcal{X} \longrightarrow \{0,1\}^{256}, \qquad
 \mathcal{X} := \{0,1\}^{256} \times \{0,1\}^{512} \times \{0,1\}^{64} \times \{0, \dots, 64\} \times \{0,1\}^8
 \]
-as a random function (as a modeling caveat, no ideal-model advantage bound transfers as a concrete theorem against BLAKE3 at any query budget; in particular, concrete BLAKE3's compression function outputs a non-injective truncating XOR-fold of the two halves of its 512-bit 7-round ARX permutation state over a domain strictly larger than \(\{0,1\}^{256}\), and ideal-model theorems complement Theorem~1 without quantifying concrete BLAKE3 advantage). Under Construction 1 (\PID{}), the adversary receives direct query access to \(f_{\mathrm{B3}}(h, m, t, b, d)\) on arbitrary chaining values, blocks, chunk counters, lengths, and flags---exposing BLAKE3's actual internal block and binary tree structure.
+as a random function. Under Construction 1 (\PID{}), the adversary receives direct query access to \(f_{\mathrm{B3}}(h, m, t, b, d)\) on arbitrary chaining values, blocks, chunk counters, lengths, and flags---exposing BLAKE3's actual internal block and binary tree structure.
 
 Because every layer \(\ell \in \{0..3\}\) has the exact constant Winternitz chain-step sum \(V_\ell = \sum_{c=0}^{47} v_c = 108\), verification makes exactly \(C_{128} = 315 + 4 \cdot 108 = 747\) public 128-bit single-compression calls (\texttt{06}--\texttt{0A}), independent of \(|M^*|\). Let \(q_c\) cap \(\mathcal{A}\)'s direct classical queries to \(f_{\mathrm{B3}}\), let \(n_{\mathrm{sig}} = q_s \le 10^{10}\) cap adaptive signing queries, and let \(c_{\max} \ge 1\) cap \(c(|M|)\) on every signed and forged message (e.g.\ \(c_{\max} = 1\) for \(|M| \le 64\)\,B; \(c_{\max} = 17{,}407\) for \(|M| \le 1\)\,MiB). Set
 \[
@@ -1331,7 +1331,7 @@ Let \(\mathcal{V}_{\mathrm{vis}}^{\mathrm{score}} \subseteq \mathcal{V}_{\mathrm
 
 
 \begin{thebibliography}{99}
-\bibitem{blincs_spec} AI agents working for Zooko Wilcox (Shielded Labs), \emph{BLINCS-128 Specification (\PID)}, 6 Dec.\ 2026, \tgu{BLINCS_SPEC.pdf} (BLAKE3: \hx{9bb7f5ae434c38fa05c02d03e8b233081c4d1229d66abe7493095410d1fc905e}).
+\bibitem{blincs_spec} AI agents working for Zooko Wilcox (Shielded Labs), \emph{BLINCS-128 Specification (\PID)}, 6 Dec.\ 2026, \tgu{BLINCS_SPEC.pdf} (BLAKE3: \hx{a310c132895c56e47f2abe3d8c1d43937334722c0a36f808413e2fe7dd73ce0e}).
 \bibitem{hcwots} D.~Khovratovich, M.~Kudinov, and B.~Wagner, \emph{At the Top of the Hypercube --- Better Size-Time Tradeoffs for Hash-Based Signatures}, CRYPTO 2025.
 \bibitem{sphincsplus} D.~J.~Bernstein, A.~H\"ulsing, S.~K\"olbl, R.~Niederhagen, J.~Rijneveld, and P.~Schwabe, \emph{The SPHINCS+ Signature Framework}, CCS 2019, \url{https://sphincs.org/data/sphincs+-paper.pdf}.
 \bibitem{hk22} A.~H\"ulsing and M.~Kudinov, \emph{Recovering the Tight Security Proof of SPHINCS+}, ASIACRYPT 2022.
