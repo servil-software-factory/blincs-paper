@@ -15,7 +15,7 @@ Certifies in exact Python Fractions (zero floating-point rounding):
 """
 from fractions import Fraction as F
 from functools import cache
-from math import comb, factorial, isqrt
+from math import comb, factorial, isqrt, log2
 
 if not __debug__:
     raise RuntimeError("Run with `python3 -B`, NOT `-O`!")
@@ -98,6 +98,16 @@ def check_domain_packing(heights):
             assert (used & mask) == 0, f"dom 0x{dom:X} field {name} overlaps"
             used |= mask
         assert used < (1 << 58)
+    # Exact index formulas from reference/blincs.py (1-based parent heights h >= 1):
+    # 0x4 pair = (r << 8) + (x_r >> 1) < 4096; 0x5 g = (r << 9) + x_r < 8192
+    assert ((K_FORS - 1) << (A_FORS - 1)) + ((T_LEAVES - 1) >> 1) == (K_FORS * T_LEAVES // 2) - 1
+    assert ((K_FORS - 1) << A_FORS) + (T_LEAVES - 1) == K_FORS * T_LEAVES - 1
+    # 0x6 u = (r << (9 - h)) + (x_r >> h) for h in [1, 9], max at h = 1 is 4095 < 2^12
+    assert max(((K_FORS - 1) << (A_FORS - h)) + ((T_LEAVES - 1) >> h) for h in range(1, A_FORS + 1)) == 4095
+    # 0xB u = k_l >> h for h in [1, h_l], max at h = 1 is 2^(max(h_l)-1) - 1
+    assert max(((1 << hl) - 1) >> h for hl in heights for h in range(1, hl + 1)) == max_u_ht
+    # 0x8 pair in [0, 31] (chain pairs {2*pair, 2*pair+1})
+    assert 2 * (WOTS_PRF - 1) + 1 == L_WOTS - 1
 
 check_domain_packing((7, 8, 16))
 check_domain_packing((8, 8, 15))
@@ -380,24 +390,40 @@ def ai_qrom_single(S_adv: int, n_val: int, s: int, Q: int, cm: int, B_f: int = 1
     check(p_cf < F(1, 1 << 154), "CapFail tail < 2^-154")
     return min(F(1), F(r - 1, N) + 2 * (sqrt_up(min(F(1), L_ai + b1 + p_cf)) + e_ai + sqrt_up(min(F(1), delta_kv)) + sqrt_up(min(F(1), delta_seed))) ** 2)
 
-def eo_ledger(qc: int, s: int = Q_CAP, sig_hon: int = 16121856 + Q_CAP * 142000) -> F:
-    qext = qc + V_BASE + 1
+def eo_ledger(qc: int, s: int = Q_CAP, cm: int = 1) -> F:
+    # Deterministic Chernoff grinding cap:
+    #   k_f(s) = 32,768*s + 2^22 => Pr[sum Geom(2^-14) > k_f] <= exp(-128)
+    #   k_w(s) = 18,744*s + 2^20 => Pr[sum Geom(P_wots) > k_w] <= exp(-167)
+    check(P_WOTS > F(1, 3124), "P_wots > 1/3124")
+    check((1 << 20) * P_WOTS > 335, "k_w margin > 335")
+    sig_hon = KG_COMPS + 1 + (1 << 22) + (1 << 20) + s * (SIGN_NONGRIND + 2 * cm + 2 * GF_INV + 2 * D_LAYERS * 3124)
+    check(sig_hon == 21364736 + s * (166847 + 2 * cm), "deterministic EO sig_hon")
+    p_eo_cap = exp_neg_ub(F(128)) + exp_neg_ub(F(167))
+    check(p_eo_cap < F(1, 1 << 184), "p_eo_cap < 2^-184")
+    qext = qc + V_BASE + cm
     sig = sig_hon + qext
     N0A = (1 << HEIGHTS[-1]) + sum(1 << h for h in HEIGHTS[:-1]) * s
-    _, _, _, eps_suf = thm2_classical(qc, s, 1)
+    _, _, _, eps_suf = thm2_classical(qc, s, cm)
     t128 = F(6 * qext * (qext + 1) + 24 * qext * sig_hon + 5 * sig_hon + (qext + 9372 * s) * (qext + N0A), N)
     t189 = F(qext * (qext + s) * s, 1 << 189)
     t256 = F(comb(sig, 2) + 3 * sig * (sig + 1) + (s + 1) * (qc + 2 * s + 3) + 384 * N0A * N0A, D)
-    return min(F(1), eps_suf + t128 + t189 + t256)
+    return min(F(1), eps_suf + p_eo_cap + t128 + t189 + t256)
 
 def main() -> None:
+    q1_prf = M_BINS * FORS_PRF + N_WOTS * WOTS_PRF + Q_CAP
+    q1_online = KG_PRF + (FORS_PRF + LOW_PRF + 1) * Q_CAP
+    q_key_online = (1 << HEIGHTS[-1]) + sum(1 << h for h in HEIGHTS[:-1]) * Q_CAP
+    assert q1_prf == (1 << 31) * 4096 + N_WOTS * 32 + Q_CAP
+    assert q1_online == 2097152 + 16385 * Q_CAP
+    assert q_key_online == 65536 + 384 * Q_CAP
     q3_fors = M_BINS * K_FORS * T_LEAVES
     q3_step = N_WOTS * L_WOTS
     q3_wots = q3_step * (W_WOTS - 1)
     q2_tcr = q3_fors + q3_wots + M_BINS * (K_FORS * (T_LEAVES - 1) + FOLD4_COMMIT) + (FOLD4_OTK + 1) * N_WOTS
     assert q2_tcr == 35623915618304
-    print(f"N_wots = {N_WOTS:,}, q2_tcr = {q2_tcr:,} (~2^45.01)")
-    print(f"|S_{{64,4,68}}| = {SLICE_WOTS:,} (~2^116.40, E[tries] = 3,123.96)")
+    e_tries = float(F(N, SLICE_WOTS))
+    print(f"N_wots = {N_WOTS:,}, q2_tcr = {q2_tcr:,} (~2^{log2(q2_tcr):.2f}), q1_online = 2,097,152 + 16,385*q_s")
+    print(f"|S_{{64,4,68}}| = {SLICE_WOTS:,} (~2^{log2(SLICE_WOTS):.2f}, density ~2^{log2(SLICE_WOTS)-128:.2f}, E[tries] = {e_tries:,.2f})")
     print(f"KeyGen = {KG_COMPS:,}, Sign(non-grind,64B) = {SIGN_NONGRIND+2:,}, Sign(mean,64B) = {SIGN_NONGRIND+2+16384+3*3124:,}, Verify(64B) = {V_BASE+1}")
 
     occ_checks = [
@@ -461,7 +487,7 @@ def main() -> None:
         print(f"  U={U:13} Q={Q:19} cm={cm:5}  Thm5 {fmt_prob(sh):>11}/{fmt_prob(sm):>11}  C.1 {fmt_prob(cr):>11}")
 
     print("\n=== Appendix B: Full-budget EO Ledger (s = 10^9) ===")
-    for lgq, exp_eo in [(-1, 4642), (40, 3639), (60, 519)]:
+    for lgq, exp_eo in [(-1, 4642), (40, 3616), (60, 519)]:
         qc = 0 if lgq < 0 else (1 << lgq)
         val = eo_ledger(qc)
         check(exact_floor_neg_log2_x100(val) == exp_eo, f"EO qc={qc}: {exact_floor_neg_log2_x100(val)} != {exp_eo}")
