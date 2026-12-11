@@ -800,7 +800,7 @@ theorem s1_exact_architecture :
 
 end SlincsV2S1
 
--- Kernel axiom hygiene audit on all 24 public theorems (0 sorry, 0 native_decide, 0 custom axioms!)
+-- Kernel axiom hygiene audit on all 29 public theorems (0 sorry, 0 native_decide, 0 custom axioms!)
 #print axioms SlincsV2S1.listSum_lt_of_le_and_lt
 #print axioms SlincsV2S1.list_eq_of_getElem_eq
 #print axioms SlincsV2S1.wots_mt_antichain
