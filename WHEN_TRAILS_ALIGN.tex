@@ -1,0 +1,448 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.92in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\IfFileExists{microtype.sty}{\usepackage{microtype}}{}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs,tabularx,array}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+\emergencystretch=1.8em
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+\newtheorem{remark}{Remark}
+
+\newcommand{\cor}{\mathrm{cor}}
+\newcommand{\wt}{\mathrm{wt}}
+\newcommand{\maj}{\mathrm{Maj}}
+\newcommand{\chf}{\mathrm{Ch}}
+\newcommand{\HR}{\mathsf{HR}}
+\newcommand{\BLINCS}{\mathsf{BLINCS}}
+
+\title{\textbf{When Trails Align:\\Exact Signed Linear Hulls, Coherent Interference,\\and Coupled-Carry Ghosts in Symmetric Primitives}}
+\author{Devon Jonte (Shielded Labs)}
+\date{11 December 2026 \textperiodcentered{} \texttt{v1.2}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Key-averaged linear-hull analysis replaces signed trail summation with Parseval's root-mean-square sum $\sum_\Omega \cor(\Omega)^2$, while automated Addition--Rotation--XOR (ARX) differential search sums independent-round Markov trail probabilities without auditing cross-addition carry coupling. We quantify both failure modes across reduced-round instances of five deployed primitives---\textsc{BLAKE3}, \textsc{ChaCha}, \textsc{SHA-256}, \textsc{SHA-3}/\textsc{Keccak}, and \textsc{SPECK-64/128}---combining shell-by-shell projected AllSAT (\texttt{allsat\_hull}), machine-checked \texttt{drat-trim} UNSAT proofs, 13 Lean~4.34.1 theorems (one full $n$-bit induction, one finite-space bijection reindexing theorem, and eleven bit-level kernels), Z3 bit-vector carry audits, and 32-thread silicon runs ($N{=}2^{24}$--$2^{30}$).
+
+We prove a generalized necessary-and-sufficient LSB carry-fork involution law explaining why weight-26 two-round \textsc{BLAKE3} case-study hulls with nearly identical 144--146-trail spectra ($w{\le}32$, Parseval $2^{-50.45}$) split between constructive partial sums ($+146/{-}0$, $2^{-45.71}$ through $w{\le}32$) and exact cancellation through $w{\le}52$ and $w{\le}56$ (certified by \texttt{drat-trim}, before breaking at $w{\le}56$ and $w{\le}60$). On \textsc{SHA-256}, real FIPS~180-4 constants $K_0,K_1$ swing a 625-trail ($w{\le}22$) two-step hull by $248\times$ ($7.96$\,b; measured $253\times$, $7.98$\,b) and invert its sign relative to $K_r{=}0$, matching silicon within $1.04\sigma$ and $0.21\sigma$, while one 4-step \textsc{SHA-256} hull and two 2-round \textsc{Keccak}-$p[400]$ hulls are \texttt{drat-trim}-certified exact zero across all weights. On 128-key \textsc{SPECK-64/128}, per-key signed sums match silicon at Pearson $r{=}0.99991$ (5r) and $r{=}0.99030$ (6r) across a $12.05$\,b key spread. Differentially, Z3 proves $1/1$ (\texttt{HR=2}, $0/2^{28}$ real hits vs.\ $4.19{\times}10^6$ expected) and all $718/718$ (\texttt{HR=3}) trails of 3-input \textsc{BLAKE3} collision hulls are globally unsatisfiable coupled-carry ghosts.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Automated SAT, MILP, and SMT models routinely certify minimum single-trail weights for differential and linear cryptanalysis~\cite{LM01,Wallen03,MP13,BLT20,CS21}. Translating single-trail bounds into distinguisher strength requires evaluating the \emph{hull}---all trails sharing fixed input and output masks or differences~\cite{Nyberg94,DR07}. Two shortcuts remain widespread in practice:
+\begin{itemize}
+  \item \textbf{Random-sign Parseval substitution:} For an ideal Markov block cipher with independent uniform round keys $k_r$, key averaging eliminates cross-terms between distinct linear trails $\Omega_1 \neq \Omega_2$, giving $\mathbb{E}_K[\cor_K(\Gamma_{\mathrm{in}}, \Gamma_{\mathrm{out}})^2] = \sum_{\Omega} \cor(\Omega)^2$~\cite{Nyberg94,DR07}. In \emph{unkeyed permutations} (\textsc{BLAKE3}, \textsc{ChaCha}, \textsc{Keccak}), \emph{fixed-constant compression functions} (\textsc{SHA-256}), or \emph{single fixed keys} of block ciphers (\textsc{SPECK}), however, no independent key averaging occurs; trails sum coherently with fixed signs, $\cor(\Gamma_{\mathrm{in}}, \Gamma_{\mathrm{out}}) = \sum_{\Omega} s(\Omega)\,2^{-\wt(\Omega)}$.
+  \item \textbf{Independent-round Markov differential summation:} Automated ARX differential models compose Lipmaa--Moriai~\cite{LM01} or sound 3-input addition relaxations round-by-round and sum $\sum_\Omega 2^{-\wt(\Omega)}$ without checking whether coupled carry equations admit any real 32-bit state~\cite{XLJWM22}.
+\end{itemize}
+
+\paragraph{Related work and exact positioning.}
+That fixed-key or unkeyed correlations differ from key-averaged Parseval sums is classical~\cite{Nyberg94,DR07}. Prior work has analyzed exact linear hulls and truncated-differential links~\cite{BN14}, zero-correlation linear cryptanalysis~\cite{BR14}, rotational/linear ARX properties with constants~\cite{AL16}, differential-linear and signed ARX approximations~\cite{BLT20,CS21}, and coupled-carry impossible differentials in ARX ciphers~\cite{XLJWM22}. Our contribution is not the classical observation that key averaging differs from fixed-instance correlation, but four concrete, verified advances:
+\begin{enumerate}\setlength{\itemsep}{1pt}
+  \item \textbf{Generalized LSB carry-fork involution and mechanized Lean~4 core (\S\ref{sec:prelim}--\ref{sec:involution}):} We prove an exact necessary-and-sufficient bit-0 parity law governing sign-reversing cancellation versus constructive doubling across chained modular additions with arbitrary fixed fork taps, backed by 13 kernel-checked Lean~4.34.1 theorems~\cite{dMU21} including the full $n$-bit inductive Wall\'en theorem and a bijection-reindexing finite-space zero-sum theorem.
+  \item \textbf{\texttt{drat-trim} involution-break auditing (\S\ref{sec:arx_results}):} Rather than extrapolating low-weight trail inspection to all weights, we query SAT/\texttt{drat-trim} directly for an involution-breaking weight bound. On two weight-26 two-round \textsc{BLAKE3} endpoints, \texttt{drat-trim} certifies exact cancellation across every trail through $w{\le}52$ and $w{\le}56$, yet Kissat exhibits genuine involution-breaking trails at $w{\le}56$ and $w{\le}60$---demonstrating why low-weight inspection alone cannot prove an all-weights zero hull.
+  \item \textbf{Cross-family signed-hull audit with explicit truncation control (\S\ref{sec:sha2_speck}--\ref{sec:keccak_ghosts}):} Across five primitives spanning keyless ARX, constant-added ARX+Boolean, bitwise quadratic sponges, and keyed ARX, we strictly separate \texttt{drat-trim}-certified all-weights exact hulls (\textsc{SHA-256} 4-step, \textsc{Keccak}-$p[400]$ 2-round) from partial-shell sums with explicit convergence and tail diagnostics (\textsc{SHA-256} 2-step $w{\le}22$, \textsc{BLAKE3}/\textsc{ChaCha} 2-round $w{\le}32$, \textsc{SPECK-64/128} 6-round $w{\le}18$).
+  \item \textbf{Exhaustive 718/718 Z3 coupled-carry ghost audit (\S\ref{sec:ghosts}):} Motivated by our white-box audit of $\BLINCS$~\cite{BLINCSWB}, we audit every single trail of a 718-trail 3-input \textsc{BLAKE3} collision hull in Z3~\cite{dMB08} (proving $718/718$ globally unsatisfiable) alongside a decisive $N{=}2^{28}$ falsification at $\HR{=}2$.
+\end{enumerate}
+
+\begin{center}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}llll>{\raggedright\arraybackslash}X@{}}
+\toprule
+Primitive & Standard / Role & Nonlinearity & Keys / Consts & Role in Study \\
+\midrule
+\textsc{BLAKE3}~\cite{BLAKE3Spec} & Hash / $\BLINCS$ & 32-b $+$, $\ggg\{16,12,8,7\}$ & None ($m{=}0$) / msg & Keyless ARX + 3-input ghost trails \\
+\textsc{ChaCha}~\cite{RFC8439} & RFC~8439 / TLS~1.3 & 32-b $+$, $\lll\{16,12,8,7\}$ & None in rounds & Rotation-direction mirror of \textsc{BLAKE3} \\
+\textsc{SHA-256}~\cite{FIPS180} & NIST FIPS~180-4 & 32-b $+$, $\chf$, $\maj$ & Dense 32-b $K_r$ & Deterministic round-constant sign flips \\
+\textsc{SHA-3}/\textsc{Keccak}~\cite{FIPS202} & NIST FIPS~202 & 5-b quadratic $\chi$ & Sparse 1-lane $\iota$ & Cross-family non-ARX test ($b{\in}\{200,400,1600\}$) \\
+\textsc{SPECK-64/128}~\cite{SPECK13} & Block cipher & 32-b $+$, $\ggg 8, \lll 3$ & Round keys $k_r$ & Keyed control (Parseval mean + weak keys) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Claim discipline and verification boundary.}
+All experiments study reduced-round regimes (1.0--2.0 rounds of \textsc{BLAKE3}/\textsc{ChaCha}, 1--4 steps of \textsc{SHA-256}, 2--3 rounds of \textsc{Keccak}, 3--6 rounds of \textsc{SPECK-64/128}); none threaten full-round security of any primitive. Throughout, we distinguish three levels of assurance: (a)~kernel-checked Lean~4.34.1 algebraic proofs (Table~\ref{tab:assurance}), (b)~\texttt{drat-trim}-checked SAT UNSAT bounds on concrete cipher CNFs, and (c)~partial-shell AllSAT sums plus empirical silicon runs.
+
+\section{Exact Signed Linear Approximations and Lean~4 Mechanization}
+\label{sec:prelim}
+
+For $f:\{0,1\}^n\to\{0,1\}^m$ and masks $\alpha\in\{0,1\}^n, \gamma\in\{0,1\}^m$, define the signed linear correlation
+\[
+  \cor_f(\alpha,\gamma) \;:=\; \mathbb{E}_{x\sim\{0,1\}^n}\!\left[(-1)^{\langle \alpha, x\rangle \oplus \langle \gamma, f(x)\rangle}\right] \in [-1, 1].
+\]
+For $f = f_R \circ \dots \circ f_1$, the correlation-matrix theorem~\cite{DR07} gives $\cor_f(\Gamma_0, \Gamma_R) = \sum_{\Omega} \cor(\Omega)$, summing over all trails $\Omega = (\Gamma_0,\dots,\Gamma_R)$ with signed contribution $\cor(\Omega) = s(\Omega)\,2^{-\wt(\Omega)}$, $s(\Omega)\in\{+1,-1\}$.
+
+\begin{theorem}[Full $n$-Bit Signed Wall\'en Modular-Addition Formula~\cite{Wallen03}]
+\label{thm:wallen_sign}
+For any $n \ge 1$, $n$-bit modular addition $z = (x+y)\bmod 2^n$, and bit-masks $(\alpha,\beta,\gamma)\in(\{0,1\}^n)^3$, define the MSB-downward carry-mask recurrence $u_{n-1}=0$ and $u_{i-1} = u_i \oplus \alpha_i \oplus \beta_i \oplus \gamma_i$ for $i=n{-}1,\dots,1$. Then $\cor_+(\alpha,\beta;\gamma)\neq 0$ if and only if $\alpha_i = \beta_i = \gamma_i$ whenever $u_i = 0$; when valid,
+\begin{equation}
+  \cor_+(\alpha,\beta;\gamma) \;=\; (-1)^{\sum_{i:\,u_i=1} (\alpha_i\oplus\gamma_i)(\beta_i\oplus\gamma_i)} \cdot 2^{-\sum_{i=0}^{n-1} u_i}.
+  \label{eq:wallen_sign}
+\end{equation}
+At every active carry bit ($u_i{=}1$), three of the four local offset pairs $(p_i, q_i) := (\alpha_i\oplus\gamma_i, \beta_i\oplus\gamma_i)\in\{0,1\}^2$ multiply the trail sign by $+1$; only $(1,1)$ flips the sign to $-1$.
+\end{theorem}
+
+\begin{proof}
+Write $z_i = x_i \oplus y_i \oplus c_i$ with carry $c_{i+1} = \maj(x_i, y_i, c_i)$ and $c_0 = 0$. Induct on $n$ from LSB upward with incoming carry $c_{\mathrm{in}}\in\{0,1\}$ and top carry mask $u_{\mathrm{top}}\in\{0,1\}$. For $n{=}0$, the unnormalized Walsh sum is $(-1)^{u_{\mathrm{top}} c_{\mathrm{in}}}$. For bit $0$ below an $(n{-}1)$-bit upper prefix returning factor $F_{\mathrm{rest}}$ and carry mask $u_0$, the inductive hypothesis pulls $F_{\mathrm{rest}}$ out of the sum over $(x_0, y_0)\in\{0,1\}^2$, leaving the exact 1-bit identity
+\[
+  \sum_{x_0, y_0\in\{0,1\}} (-1)^{\alpha_0 x_0 \oplus \beta_0 y_0 \oplus \gamma_0 (x_0\oplus y_0\oplus c_{\mathrm{in}}) \oplus u_0 \maj(x_0,y_0,c_{\mathrm{in}})}
+  \;=\; \Phi_0\,(-1)^{(u_0\oplus\alpha_0\oplus\beta_0\oplus\gamma_0)c_{\mathrm{in}}},
+\]
+where $\Phi_i := 2(-1)^{(\alpha_i\oplus\gamma_i)(\beta_i\oplus\gamma_i)}$ if $u_i{=}1$, $\Phi_i := 4$ if $u_i{=}0$ and $\alpha_i{=}\beta_i{=}\gamma_i$, and $\Phi_i := 0$ otherwise. Setting $u_{\mathrm{top}}{=}0$ (so $u_{n-1}{=}0$) and $c_{\mathrm{in}}{=}0$ yields the unnormalized sum $\prod_{i=0}^{n-1}\Phi_i$, which is nonzero iff every $u_i{=}0$ bit satisfies $\alpha_i{=}\beta_i{=}\gamma_i$; dividing by $4^n = \prod_{i=0}^{n-1} 4$ gives Eq.~\eqref{eq:wallen_sign}. The 1-bit step and unnormalized $n$-bit induction are mechanized without \texttt{sorry} as \texttt{wallen\_signed\_step\_exact}, \texttt{wallen\_nbit\_walsh\_exact}, and \texttt{wallen\_mod2n\_exact} in \texttt{lean/ArxSignedHulls.lean}.
+\end{proof}
+
+\begin{proposition}[Exact Signed Walsh Identities for SHA-256 $\chf$, $\maj$, and Fixed Constants $K_r$]
+\label{prop:sha256_signs}
+For 1-bit $\chf(e,f,g)=(e\wedge f)\oplus(\neg e\wedge g)$ and $\maj(a,b,c)=(a\wedge b)\oplus(a\wedge c)\oplus(b\wedge c)$ with output mask $\gamma{=}1$:
+\begin{align*}
+  \cor_{\chf}(\alpha_e,\alpha_f,\alpha_g; 1) &= \begin{cases} \tfrac{1}{2}(-1)^{\alpha_e\alpha_f} & \text{if }\alpha_f\oplus\alpha_g{=}1,\\ 0 & \text{otherwise,} \end{cases} \\
+  \cor_{\maj}(\alpha_a,\alpha_b,\alpha_c; 1) &= \begin{cases} \tfrac{1}{2}(-1)^{\alpha_a\alpha_b\alpha_c} & \text{if }\alpha_a\oplus\alpha_b\oplus\alpha_c{=}1,\\ 0 & \text{otherwise.} \end{cases}
+\end{align*}
+For constant addition $z = (x + K_r)\bmod 2^{32}$, $32$-bit Walsh inversion (extending the mechanized 1-bit inversion kernel \texttt{const\_add\_walsh\_bit}) gives
+\[
+  \cor_{+K_r}(\alpha;\gamma) \;=\; \sum_{\beta\in\{0,1\}^{32}} (-1)^{\langle \beta, K_r\rangle}\,\cor_+(\alpha,\beta;\gamma).
+\]
+\end{proposition}
+
+\paragraph{Exhaustive table checks.}
+Before running any multi-round search, our signed correlation evaluator (\texttt{signed\_arx\_core.py}) was verified exhaustively against brute-force Walsh--Hadamard tables ($4{,}096/4{,}096$ four-bit additions, $16/16$ $\chf$/$\maj$ tuples, and all 377 nonzero entries / 32 Parseval rows of the 5-bit \textsc{Keccak} $\chi$ LAT).
+
+\section{Generalized LSB Carry-Fork Sign-Reversing Involution}
+\label{sec:involution}
+
+\begin{theorem}[Generalized LSB Carry-Fork Involution and Finite-Hull Cancellation]
+\label{thm:involution}
+Consider two consecutive modular additions sharing an intermediate word $c_1 = (c + d_1)\bmod 2^{32}$ and $c_2 = (c_1 + d_2)\bmod 2^{32}$ inside an ARX round, where $c_1$ may also branch linearly into another operation with fixed bit-0 mask $\mathrm{tap}_0 \in \{0,1\}$, so that the bit-0 mask $\mu_0$ exiting the first addition and the bit-0 mask $\nu_0$ entering the second satisfy $\nu_0 = \mu_0 \oplus \mathrm{tap}_0$. Let $\mathcal{S} \subseteq \mathcal{H}(\Gamma_{\mathrm{in}}, \Gamma_{\mathrm{out}})$ be any finite duplicate-free subset of valid trails (for example, all trails of weight $w \le W_0$) such that:
+\begin{enumerate}\setlength{\itemsep}{1pt}
+  \item Every trail $\Omega \in \mathcal{S}$ has active bit-0 carry masks $u_0^{(1)} = u_0^{(2)} = 1$ in both additions;
+  \item Flipping $(\mu_0, \nu_0) \mapsto (\mu_0\oplus 1, \nu_0\oplus 1)$ while leaving all other masks fixed keeps every trail inside $\mathcal{S}$ (i.e., $\mathrm{tap}_0$ and the external bit-0 masks $(\alpha_{c,0}, \alpha_{d_1,0}, \alpha_{d_2,0}, \gamma_{c_2,0})$ are preserved by the flip).
+\end{enumerate}
+Then for every $\Omega \in \mathcal{S}$, the bit-0 flip preserves total weight ($\wt(\iota(\Omega)) = \wt(\Omega)$) and reverses the combined trail sign ($s(\iota(\Omega)) = -s(\Omega)$) \textbf{if and only if}
+\begin{equation}
+  \alpha_{c,0} \oplus \alpha_{d_1,0} \oplus \alpha_{d_2,0} \oplus \gamma_{c_2,0} \;=\; 0,
+  \label{eq:inv_iff}
+\end{equation}
+independent of $\mathrm{tap}_0$. Whenever Eq.~\eqref{eq:inv_iff} holds across $\mathcal{S}$, the exact signed contribution of $\mathcal{S}$ is \textbf{identically zero}: $\sum_{\Omega\in\mathcal{S}} s(\Omega)\,2^{-\wt(\Omega)} = 0$. Conversely, when $\alpha_{c,0}\oplus\alpha_{d_1,0}\oplus\alpha_{d_2,0}\oplus\gamma_{c_2,0} = 1$, flipping $\mu_0$ preserves the combined sign and doubles the contribution ($\pm 2$).
+\end{theorem}
+
+\begin{proof}
+Because $i{=}0$ is the least significant bit, no lower carry mask $u_{-1}$ exists, so flipping $(\mu_0, \nu_0)$ affects neither any bit $i \ge 1$ nor any carry-mask recurrence. Since $u_0^{(1)} = u_0^{(2)} = 1$, both assignments are valid with identical local weight $1 + 1 = 2$. By Eq.~\eqref{eq:wallen_sign}, the combined bit-0 sign is
+\[
+  s_0(\mu_0) \;=\; (-1)^{(\alpha_{c,0}\oplus\mu_0)(\alpha_{d_1,0}\oplus\mu_0)} \cdot (-1)^{(\mu_0\oplus\mathrm{tap}_0\oplus\gamma_{c_2,0})(\alpha_{d_2,0}\oplus\gamma_{c_2,0})}.
+\]
+Flipping $\mu_0 \mapsto \mu_0\oplus 1$ shifts the exponent modulo~2 by $(1 \oplus \alpha_{c,0}\oplus\alpha_{d_1,0}) \oplus (\alpha_{d_2,0}\oplus\gamma_{c_2,0}) = 1 \oplus \alpha_{c,0}\oplus\alpha_{d_1,0}\oplus\alpha_{d_2,0}\oplus\gamma_{c_2,0}$, which equals $1$ (sign reversal) if and only if Eq.~\eqref{eq:inv_iff} holds, independent of $\mathrm{tap}_0$. On any duplicate-free list $\mathcal{S}$ closed under $\iota$, bijection reindexing gives $S = \sum_{\Omega\in\mathcal{S}} v(\Omega) = \sum_{\Omega\in\mathcal{S}} v(\iota(\Omega)) = -S$, whence $S = 0$.
+\end{proof}
+
+\begin{table}[tbp]
+\centering
+\caption{Explicit assurance boundary separating Lean~4.34.1 mechanized algebra, \texttt{drat-trim} cipher-CNF proofs, and empirical / partial-shell measurements.}
+\label{tab:assurance}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}ll>{\raggedright\arraybackslash}X@{}}
+\toprule
+Claim Layer & Verification Tool & Exact Scope Proven \\
+\midrule
+Full $n$-bit Wall\'en signed sum (Thm.~\ref{thm:wallen_sign}) & Lean~4.34.1 (\texttt{wallen\_nbit\_walsh\_exact}) & Inductive over all $n\in\mathbb{N}$, zero \texttt{sorry}, axiom \texttt{[propext]} \\
+Generalized bit-0 iff law (Eq.~\eqref{eq:inv_iff}) & Lean~4.34.1 (\texttt{generalized\_lsb\_carry\_fork\_iff}) & Exhaustive 64-case iff proof for arbitrary $\mathrm{tap}_0$, zero axioms \\
+Finite-space involution sum $=0$ (Thm.~\ref{thm:involution}) & Lean~4.34.1 (\texttt{involution\_hull\_sum\_zero}) & Bijection reindexing via \texttt{List.Perm} on any duplicate-free trail list \\
+\textsc{SHA-256} $\chf$/$\maj$ \& 1-bit const Walsh & Lean~4.34.1 (\texttt{sha256\_*}, \texttt{const\_add\_walsh\_bit}) & Exact signed sums + 1-bit Fourier inversion \\
+Cipher-specific closure \& weight bounds & Kissat + \texttt{drat-trim} UNSAT & All-$w$ exactness (\textsc{SHA-256} 4s, \textsc{Keccak}-$p[400]$); $w{\le}52/56$ (\textsc{BLAKE3}) \\
+Constructive partial hulls \& convergence & \texttt{allsat\_hull} + 32-thread C + Z3 & Truncated shells ($\le w_{\max}$), 718/718 Z3 audit, $N{=}2^{24}$--$2^{30}$ runs \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Methodology: Projected AllSAT, \texttt{drat-trim} Audits, and Twin-Trail Search}
+\label{sec:method}
+
+\begin{enumerate}\setlength{\itemsep}{2pt}
+  \item \textbf{Shell-by-shell projected AllSAT (\texttt{allsat\_hull.cpp}):} Links against \texttt{libcadical.a} (CaDiCaL~3.x). Given fixed endpoints $(\Gamma_{\mathrm{in}}, \Gamma_{\mathrm{out}})$, projection variables $P$ (recording every nonlinear component's input/output masks, excluding auxiliary Tseitin and counter variables), weight variables $W$, and Sinz sequential-counter~\cite{Sinz05} assumptions $S_w \equiv (\sum W \le w)$, \texttt{allsat\_hull} exhausts each shell $w = w_{\min},\dots,w_{\max}$ to CaDiCaL UNSAT while carrying learned clauses forward. Calling \texttt{solver.freeze(v)} on every variable in $P \cup W \cup S$ prevents bounded variable elimination from dropping witness values (which otherwise left $4{,}437$ violated clauses in unfrozen CLI models), and every extracted trail is checked for exact recomputed weight $w_{\mathrm{recomp}} = w_{\mathrm{SAT}}$.
+  \item \textbf{Global \texttt{drat-trim} involution-break and completeness auditing:} To test whether an observed cancellation holds beyond the enumerated shells, we assert the \emph{negation} of Theorem~\ref{thm:involution}'s premises (namely $\neg u_0^{(1)} \vee \neg u_0^{(2)} \vee (\alpha_{c,0}\oplus\alpha_{d_1,0}\oplus\alpha_{d_2,0}\oplus\gamma_{c_2,0}{=}1)$) directly on the cipher CNF under weight cap $W_0$ (or unconstrained, $W_0{=}\infty$) and verify UNSAT via \texttt{drat-trim}. For tiny exact-zero hulls, we block all found trails on the unconstrained CNF and verify all-weights UNSAT via \texttt{drat-trim}.
+  \item \textbf{Twin-trail SAT discovery, Z3 carry audits, and real-silicon measurement:} On sparse primitives (\textsc{SHA-256}, \textsc{Keccak}), a 2-copy CNF sharing $(\Gamma_{\mathrm{in}}, \Gamma_{\mathrm{out}})$ with $P_1 \neq P_2$ directly locates low-weight multi-trail hulls (optionally enforcing $\langle m_{K,1}\oplus m_{K,2}, K_r\rangle = 1$ to isolate round-constant sign flips). Differential trails are checked against exact 32-bit bit-vector Z3~\cite{dMB08} models, and empirically reachable linear/differential hulls are measured on unmodified primitives in 32-thread OpenMP C at $N{=}2^{24}$--$2^{30}$ samples. For every linear measurement we distinguish $z_0 = |\hat{c}|/\sigma$ (significance against zero, $\sigma = 1/\sqrt{N}$) from $z_{\mathrm{pred}} = (\hat{c} - c_{\mathrm{pred}})/\sigma$ (consistency with the signed prediction).
+\end{enumerate}
+
+\section{Keyless ARX Permutations: BLAKE3 and ChaCha}
+\label{sec:arx_results}
+
+Zero-message \textsc{BLAKE3} ($\ggg 16,12,8,7$) and \textsc{ChaCha} ($\lll 16,12,8,7$, RFC~8439) share an identical 16-word, 4-addition quarter-round topology and zero in-round key additions, differing solely in rotation direction. Table~\ref{tab:arx} reports exact low-shell spectra ($\le w_{\max}$), \texttt{drat-trim} involution-break bounds, and 32-thread silicon runs at $N{=}2^{28}$ ($\sigma{=}6.10{\times}10^{-5}$) across $\HR{=}2,3,4$, including four iteratively blocked case-study $\HR{=}4$ endpoints per cipher (these are selected case studies illustrating both regimes, not a prevalence estimate over all weight-26 endpoints).
+
+\begin{table}[tbp]
+\centering
+\caption{Exact low-shell signed linear hulls ($\le w_{\max}$, all shells exhausted to CaDiCaL UNSAT) on keyless \textsc{BLAKE3} ($m{=}0$) and \textsc{ChaCha} (\texttt{exp1}, \texttt{exp4}, \texttt{exp7}). Powers of two denote squared correlation $\cor^2$. For $\HR{=}4$, both \textbf{Signed ($\le w_{\max}$)} and \textbf{Unsigned} are partial-shell sums through $w{\le}w_{\max}$; shells $w{\ge}34$ are unenumerated except where \texttt{drat-trim} certifies involution cancellation.}
+\label{tab:arx}
+\scriptsize
+\setlength{\tabcolsep}{2.1pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrll@{}}
+\toprule
+Hull Case Study & $w_{\min}$ & $w_{\max}$ & Trails & $(+/-)$ & Single & Parseval & \textbf{Signed ($\le w_{\max}$)} & Unsigned & Global Audit / Real Silicon ($N{=}2^{28}$) \\
+\midrule
+\texttt{BLAKE3\_HR3} (1.5r) & 6 & 14 & 5 & $0/5$ & $2^{-12.00}$ & $2^{-11.91}$ & $2^{-11.17}$ ($-$) & $2^{-11.17}$ & $-2.085{\times}10^{-2}$ ($z_0{=}341.7$, $z_{\mathrm{pred}}{=}{-}0.68$) \\
+\texttt{ChaCha\_HR2} (1.0r) & 1 & 11 & 1 & $1/0$ & $2^{-2.00}$ & $2^{-2.00}$ & $2^{-2.00}$ ($+$) & $2^{-2.00}$ & $+5.000{\times}10^{-1}$ ($z_0{=}8192$, $z_{\mathrm{pred}}{=}{+}0.11$) \\
+\texttt{ChaCha\_HR3} (1.5r) & 6 & 14 & 5 & $5/0$ & $2^{-12.00}$ & $2^{-11.91}$ & $2^{-11.17}$ ($+$) & $2^{-11.17}$ & $+2.083{\times}10^{-2}$ ($z_0{=}341.2$, $z_{\mathrm{pred}}{=}{+}0.21$) \\
+\midrule
+\texttt{BLAKE3\_HR4\_ep0} & 26 & 32 & 146 & $73/73$ & $2^{-52.00}$ & $2^{-50.45}$ & \textbf{$0$} & $2^{-45.71}$ & \texttt{drat-trim}: $=0$ all $w{\le}52$; breaks $w{\le}56$ \\
+\texttt{BLAKE3\_HR4\_ep1} & 26 & 32 & 144 & $72/72$ & $2^{-52.00}$ & $2^{-50.45}$ & \textbf{$0$} & $2^{-45.72}$ & \texttt{drat-trim}: $=0$ all $w{\le}56$; breaks $w{\le}60$ \\
+\texttt{BLAKE3\_HR4\_ep2} & 26 & 32 & 144 & $144/0$ & $2^{-52.00}$ & $2^{-50.45}$ & $2^{-45.72}$ ($+6.28$\,b) & $2^{-45.72}$ & partial ($w{\ge}34$ unenumerated) \\
+\texttt{BLAKE3\_HR4\_ep3} & 26 & 32 & 146 & $146/0$ & $2^{-52.00}$ & $2^{-50.45}$ & $2^{-45.71}$ ($+6.29$\,b) & $2^{-45.71}$ & partial ($w{\ge}34$ unenumerated) \\
+\midrule
+\texttt{ChaCha\_HR4\_ep0} & 26 & 32 & 106 & $106/0$ & $2^{-52.00}$ & $2^{-51.36}$ & $2^{-47.08}$ ($+4.92$\,b) & $2^{-47.08}$ & partial ($w{\ge}34$ unenumerated) \\
+\texttt{ChaCha\_HR4\_ep1} & 26 & 32 & 107 & $107/0$ & $2^{-52.00}$ & $2^{-51.36}$ & $2^{-47.07}$ ($+4.93$\,b) & $2^{-47.07}$ & partial ($w{\ge}34$ unenumerated) \\
+\texttt{ChaCha\_HR4\_ep2} & 26 & 32 & 106 & $0/106$ & $2^{-52.00}$ & $2^{-51.36}$ & $2^{-47.08}$ ($+4.92$\,b) & $2^{-47.08}$ & partial ($w{\ge}34$ unenumerated) \\
+\texttt{ChaCha\_HR4\_ep3} & 24 & 30 & 20 & $0/20$ & $2^{-48.00}$ & $2^{-47.72}$ & $2^{-45.62}$ ($+2.38$\,b) & $2^{-45.62}$ & partial ($w{\ge}32$ unenumerated) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{1.5-round silicon confirmation.}
+At $\HR{=}3$, both \textsc{BLAKE3} and \textsc{ChaCha} exhibit 5 trails ($w\in\{6,8,10,12,14\}$) with opposite uniform signs ($0/5$ in \textsc{BLAKE3}, $5/0$ in \textsc{ChaCha}), giving signed sum $\pm 0.020813$ ($\cor^2 = 2^{-11.17}$, $+0.74$\,b above Parseval $2^{-11.91}$). Real $N{=}2^{28}$ measurements yield $-0.020855$ ($z_{\mathrm{pred}}{=}{-}0.68$) on \textsc{BLAKE3} and $+0.020826$ ($z_{\mathrm{pred}}{=}{+}0.21$) on \textsc{ChaCha}, confirming both sign inversion and coherent amplification within $1\sigma$ sampling noise.
+
+\paragraph{2.0-round \texttt{drat-trim} involution-break discovery (why low-weight inspection is insufficient).}
+On \texttt{BLAKE3\_HR4\_ep0} and \texttt{ep1}, every enumerated shell $w\in\{26,28,30,32\}$ splits into exact twin pairs ($+1/{-}1, +6/{-}6, +19/{-}19, +47/{-}47$ for \texttt{ep0}). Inspecting the weight-26 pair shows bit~0 flips exclusively on the chained $c$-additions \texttt{add\#61} and \texttt{add\#63}: in \texttt{ep0}, $(\alpha_{c,0},\alpha_{d_1,0},\alpha_{d_2,0},\gamma_{c_2,0})=(0,0,0,0)$ with $\mathrm{tap}_0{=}1$; in \texttt{ep1}, $(0,1,0,1)$ with $\mathrm{tap}_0{=}1$---both satisfy our generalized parity law Eq.~\eqref{eq:inv_iff} ($0\oplus 0\oplus 0\oplus 0 = 0\oplus 1\oplus 0\oplus 1 = 0$).
+
+Crucially, we establish \emph{both} premises of Theorem~\ref{thm:involution} on the concrete \textsc{BLAKE3} quarter-round topology before invoking cancellation:
+\begin{itemize}\setlength{\itemsep}{1pt}
+  \item \emph{Structural closure of the bit-0 flip:} In the final quarter-round ($\HR{=}3$), word $c_1$ exits \texttt{add\#61} and forks strictly linearly into $b_1 = (b \oplus c_1)\ggg 12$ (carrying bit-0 tap mask $\mathrm{tap}_0$) and \texttt{add\#63} ($c_2 = c_1 + d_2$), enforcing $\mu_0 \oplus \nu_0 = \mathrm{tap}_0$. Holding every other mask variable fixed (including $\mathrm{tap}_0$, all bits $i{\ge}1$, and all external bit-0 masks) while flipping $(\mu_0, \nu_0) \mapsto (\mu_0\oplus 1, \nu_0\oplus 1)$ preserves $\mu_0 \oplus \nu_0 = \mathrm{tap}_0$ identically, touches no other operation, and preserves Wall\'en validity and total weight whenever $u_0^{(61)} = u_0^{(63)} = 1$. Hence the bounded trail set $\mathcal{S}_{W_0}$ is structurally closed under this flip whenever $u_0^{(61)} = u_0^{(63)} = 1$ holds throughout $\mathcal{S}_{W_0}$.
+  \item \emph{\texttt{drat-trim} certification of active carries and parity:} On \texttt{ep0}, \texttt{drat-trim} proves \textbf{UNSAT through $w{\le}52$} ($2.08$\,s, Table~\ref{tab:certs}) for any trail violating $u_0^{(61)}{=}u_0^{(63)}{=}1$ or Eq.~\eqref{eq:inv_iff}---certifying that \emph{every single trail across 27 weight shells above $w_{\min}{=}26$} cancels identically to zero (wiping out the $2^{-50.45}$ Parseval mass through single-trail $\cor^2 = 2^{-104}$). Yet at $w{\le}56$, Kissat returns \textbf{SAT} ($3.13$\,s), exhibiting a genuine high-weight trail breaking Eq.~\eqref{eq:inv_iff}.
+  \item On \texttt{ep1}, \texttt{drat-trim} proves \textbf{UNSAT through $w{\le}56$} ($3.88$\,s, Table~\ref{tab:certs}, wiping out 31 shells through $2^{-112}$), while Kissat finds an involution-breaking trail at $w{\le}60$ ($2.24$\,s).
+\end{itemize}
+Thus \texttt{ep0} and \texttt{ep1} are \emph{not} proven all-weights zero: they are massively suppressed ($>50$\,b below Parseval at the single-trail level) while harboring non-involutive trails above weight 52/56. Conversely, on \texttt{ep2}/\texttt{ep3} and all four \textsc{ChaCha} endpoints, all trails through $w{\le}32$ share identical sign (reaching $+6.29$\,b / $+4.93$\,b over single-trail in the enumerated shells); because shells $w{\ge}34$ remain unenumerated and $\cor^2 \ll 2^{-28}$ lies below direct sampling, those constructive values are explicitly partial-shell sums whose full-hull magnitude could decrease if opposite-sign trails enter at $w{\ge}34$.
+
+\section{Round Constants vs.\ Round Keys: SHA-256 and SPECK-64/128}
+\label{sec:sha2_speck}
+
+\subsection{NIST FIPS~180-4 SHA-256: Round-Constant Swings and DRAT-Proven Zero Hulls}
+Using twin-trail SAT search with exact Wall\'en and $\chf$/$\maj$ clauses (Proposition~\ref{prop:sha256_signs}, $W_r{=}0$), we audited 1--4 steps of \textsc{SHA-256} under both real FIPS~180-4 round constants ($K_0{=}\texttt{0x428a2f98}$, $K_1{=}\texttt{0x71374491}$, $K_2{=}\texttt{0xb5c0fbcf}$, $K_3{=}\texttt{0xe9b5dba5}$) and $K_r{=}0$, verifying every hull at $N{=}2^{28}$ ($\sigma{=}6.10{\times}10^{-5}$, Table~\ref{tab:sha256}).
+
+\begin{table}[tbp]
+\centering
+\caption{Signed linear hulls on NIST FIPS~180-4 \textsc{SHA-256} ($W_r{=}0$, \texttt{exp5}--\texttt{exp7}), contrasting real FIPS~180-4 constants $K_r$ against $K_r{=}0$ and Parseval at $N{=}2^{28}$. \texttt{SHA256\_4s\_hull} is \texttt{drat-trim}-certified exact across all weights ($0.004$\,s); \texttt{SHA256\_2s\_Kflip} is a converged partial sum through $w{\le}22$ (625 trails, matching silicon within $1.04\sigma$ / $0.21\sigma$).}
+\label{tab:sha256}
+\scriptsize
+\setlength{\tabcolsep}{2.0pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrllll@{}}
+\toprule
+\textsc{SHA-256} Hull & $w_{\min}$ & Trails & Single & Parseval & \textbf{Pred ($K_r{=}0$)} & \textbf{Real ($K_r{=}0$)} & \textbf{Pred (FIPS $K_r$)} & \textbf{Real (FIPS $K_r$)} \\
+\midrule
+\texttt{SHA256\_1s\_hull} & 4 & 9 ($+9/0$) & $2^{-8.00}$ & $2^{-7.82}$ & $+0.10400$ ($2^{-6.53}$) & $+0.10412$ ($z_{\mathrm{pred}}{=}{+}1.9$) & $+0.10400$ ($2^{-6.53}$) & $+0.10421$ ($z_{\mathrm{pred}}{=}{+}3.4$) \\
+\texttt{SHA256\_2s\_hull} & 2 & 2 ($+2/0$) & $2^{-4.00}$ & $2^{-3.00}$ & $+0.50000$ ($2^{-2.00}$) & $+0.50000$ ($z_{\mathrm{pred}}{=}{-}0.1$) & $+0.50000$ ($2^{-2.00}$) & $+0.50004$ ($z_{\mathrm{pred}}{=}{+}0.6$) \\
+\texttt{SHA256\_3s\_hull} & 2 & 2 ($+2/0$) & $2^{-4.00}$ & $2^{-3.00}$ & $+0.50000$ ($2^{-2.00}$) & $+0.50002$ ($z_{\mathrm{pred}}{=}{+}0.4$) & $+0.50000$ ($2^{-2.00}$) & $+0.49994$ ($z_{\mathrm{pred}}{=}{-}1.0$) \\
+\texttt{SHA256\_4s\_hull} & 2 & \textbf{2 (All $w$)} & $2^{-4.00}$ & $2^{-3.00}$ & \textbf{$0$ (DRAT)} & $+6.46{\times}10^{-5}$ ($z_0{=}1.1$) & \textbf{$0$ (DRAT)} & \textbf{$-4.26{\times}10^{-5}$ ($z_0{=}0.7$)} \\
+\midrule
+\texttt{SHA256\_2s\_Kflip} & 5 & \textbf{625 ($w{\le}22$)} & $2^{-10.00}$ & $2^{-9.32}$ & \textbf{$-0.10417$ ($2^{-6.53}$)} & \textbf{$-0.10416$ ($z_{\mathrm{pred}}{=}{+}0.21$)} & \textbf{$+0.00661$ ($2^{-14.48}$)} & \textbf{$+0.00655$ ($z_{\mathrm{pred}}{=}{-}1.04$)} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Two results require special note:
+\begin{itemize}\setlength{\itemsep}{1pt}
+  \item \textbf{All-weights \texttt{drat-trim} exact zero on 4-step SHA-256:} Blocking the two weight-2 trails of \texttt{SHA256\_4s\_hull} ($+1/{-}1$) on the \emph{unconstrained} 4-step CNF yields \textbf{UNSAT with a verified \texttt{drat-trim} proof in $0.004$\,s}. No higher-weight trails exist at any weight $w\in[0..1024]$; therefore $\cor(\texttt{SHA256\_4s\_hull}) \equiv 0$ identically over all $2^{256}$ states despite Parseval predicting $2^{-3.00}$ (silicon: $z_0{=}0.7$ / $1.1$).
+  \item \textbf{Empirically converged $248\times$--$253\times$ ($7.96$--$7.98$\,b) round-constant swing:} Exhausting \texttt{SHA256\_2s\_Kflip} across $w\in[5..22]$ (625 exact trails) tracks empirical convergence tightly: under real FIPS~180-4 $K_0,K_1$, the partial signed sum moves monotonically from $+1.563{\times}10^{-2}$ ($w{\le}9$, 18 trails) $\to +7.568{\times}10^{-3}$ ($w{\le}13$, 82 trails) $\to +6.657{\times}10^{-3}$ ($w{\le}18$, 289 trails) $\to \mathbf{+6.613{\times}10^{-3}}$ ($w{\le}22$, 625 trails, $2^{-14.48}$), landing within \textbf{$z_{\mathrm{pred}}{=}{-}1.04\sigma$ ($p{=}0.30$)} of real silicon ($+6.549{\times}10^{-3}$, $2^{-14.51}$, $z_0{=}107.3$). With $K_r{=}0$, the $w{\le}22$ sum gives $-0.104174$ ($2^{-6.53}$), within \textbf{$z_{\mathrm{pred}}{=}{+}0.21\sigma$} ($0.013\%$) of silicon ($-0.104161$, $z_0{=}1{,}706.6$), a squared-correlation swing of $248\times$ ($7.96$\,b) in the $w{\le}22$ partial sum and $253\times$ ($7.98$\,b) on silicon. Across $w\in[10..22]$, shell counts fit $N_w \approx 0.31(w{-}4)^2$ ($N_{22}{=}99$); while this heuristic fit is not a formal upper bound, it suggests a remaining tail near $2{\times}10^{-5}$ ($< 0.4\sigma$), corroborated by silicon agreement.
+\end{itemize}
+
+\subsection{Keyed Control: SPECK-64/128 across 128 Independent Keys}
+As a controlled sanity check confirming that independent round-key XOR restores Parseval RMS on average while preserving large per-key coherent tails, we enumerated exact low-shell linear hulls for 3--6 rounds of \textsc{SPECK-64/128} and tested 128 independent random round-key tuples ($K_0{=}0$ plus 127 random keys, $N{=}2^{24}$/key, $\sigma{=}2.44{\times}10^{-4}$, Table~\ref{tab:speck}). Here \textbf{Pearson $r$} is computed directly on the 128 pairs of \emph{signed} correlations $(\cor_{K,\mathrm{pred}}, \cor_{K,\mathrm{real}})$, and \textbf{Mean Pred} / \textbf{Mean Real} report $\log_2(\mathbb{E}_K[\cor_K^2])$ to match Parseval $\sum_\Omega \cor(\Omega)^2$.
+
+\begin{table}[tbp]
+\centering
+\caption{Per-key signed linear-hull control on \textsc{SPECK-64/128} across 128 independent random round-key tuples ($N{=}2^{24}$/key, \texttt{exp1}, \texttt{exp7}). Mean columns report $\mathbb{E}_K[\cor_K^2]$; Pearson $r$ is computed on signed correlations $\cor_K$.}
+\label{tab:speck}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrrrr@{}}
+\toprule
+\textsc{SPECK-64} & $w_{\min}$ & Trails ($\le w_{\max}$) & $(+/-)$ & Parseval & Mean Pred & Mean Real & Weak-Key Max & Coherent Ceil & Lucky-Key Min & Pearson $r$ \\
+\midrule
+3 rounds & 1 & 1 ($w{\le}11$) & $1/0$ & $2^{-2.00}$ & $2^{-2.00}$ & $2^{-2.00}$ & $2^{-2.00}$ & $2^{-2.00}$ & $2^{-2.00}$ & $1.00000$ \\
+4 rounds & 3 & 1 ($w{\le}13$) & $1/0$ & $2^{-6.00}$ & $2^{-6.00}$ & $2^{-6.00}$ & $2^{-5.99}$ & $2^{-6.00}$ & $2^{-6.02}$ & $1.00000$ \\
+5 rounds & 6 & 15 ($w{\le}14$) & $0/15$ & $2^{-11.81}$ & $2^{-11.69}$ & $2^{-11.69}$ & $2^{-10.37}$ & $2^{-10.35}$ & $2^{-14.35}$ & $0.99991$ \\
+6 rounds & 9 & 21 ($w{\le}15$) & $5/16$ & $2^{-17.70}$ & $2^{-18.31}$ & $2^{-18.36}$ & $2^{-16.24}$ & $2^{-15.47}$ & $2^{-28.29}$ & $0.99030$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+At 5 rounds, 15 trails predict all 128 keys at $r{=}0.99991$, with the all-zero weak key ($-0.02749$ real vs.\ $-0.02765$ pred) hitting the coherent ceiling ($2^{-10.37}$ vs.\ $2^{-10.35}$). At 6 rounds, weak and lucky keys diverge by $12.05$\,b ($4{,}200\times$: $2^{-16.24}$ vs.\ $2^{-28.29}$); extending shell enumeration to $w{\le}18$ reveals 26 additional tiny trails ($N_{16}{=}6, N_{17}{=}12, N_{18}{=}8$, total 47), accounting cleanly for the slight drop from $r{=}0.99991$ to $r{=}0.99030$.
+
+\section{Beyond ARX: SHA-3/Keccak Signed Hulls and Coupled-Carry Ghosts}
+\label{sec:keccak_ghosts}
+
+\subsection{NIST FIPS~202 SHA-3/Keccak: Constructive, Destructive, and DRAT-Exact Zero Hulls}
+To test whether signed linear-hull interference extends beyond modular addition to pure $\mathrm{GF}(2)$ quadratic permutations, we generated an exact 95-clause prime-implicant CNF encoding all 377 nonzero entries of the 5-bit \textsc{Keccak} $\chi$ LAT over 12 Boolean variables (5 input-mask bits, 5 output-mask bits, and 2 unary weight bits encoding $w\in\{0,1,2\}$, exhaustively verified over all $2^{12}{=}4{,}096$ assignments), coupled it with the exact linear transpose $L^T = \theta^T \circ \rho^T \circ \pi^T$ and $\iota$ sign factor $(-1)^{\langle \gamma_{0,0}, RC_r\rangle}$, and audited \textsc{Keccak}-$p[200]$ (8-bit lanes), \textsc{Keccak}-$p[400]$ (16-bit lanes), and \textsc{Keccak}-$f[1600]$ (64-bit lanes) in Table~\ref{tab:keccak}.
+
+\begin{table}[tbp]
+\centering
+\caption{Exact low-shell and \texttt{drat-trim}-certified signed linear hulls on NIST FIPS~202 \textsc{Keccak}-$p[200]$, \textsc{Keccak}-$p[400]$, and \textsc{Keccak}-$f[1600]$ (\texttt{exp3}--\texttt{exp8}), verified on real 32-thread \textsc{Keccak} at $N{=}2^{27}$ ($\sigma{=}8.63{\times}10^{-5}$) and $N{=}2^{30}$ ($\sigma{=}3.05{\times}10^{-5}$ for \texttt{K1600\_2r\_L0b0}).}
+\label{tab:keccak}
+\scriptsize
+\setlength{\tabcolsep}{2.0pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrll@{}}
+\toprule
+\textsc{Keccak} Hull (2r) & $w_{\min}$ & Trails & $(+/-)$ & Single & Parseval & \textbf{Signed Sum} & Real \textsc{Keccak} Silicon & Audit / Regime \\
+\midrule
+\texttt{Keccak200\_2r\_h0} & 8 & 2 & $+2/0$ & $2^{-16.00}$ & $2^{-15.00}$ & $+7.813{\times}10^{-3}$ ($2^{-14.00}$) & $+7.755{\times}10^{-3}$ ($z_0{=}89.8$, $z_{\mathrm{pred}}{=}{-}0.66$) & $+2.00$\,b constructive \\
+\texttt{Keccak200\_2r\_h1} & 8 & 2 & $+2/0$ & $2^{-16.00}$ & $2^{-15.00}$ & $+7.813{\times}10^{-3}$ ($2^{-14.00}$) & $+7.841{\times}10^{-3}$ ($z_0{=}90.8$, $z_{\mathrm{pred}}{=}{+}0.33$) & $+2.00$\,b constructive \\
+\texttt{Keccak200\_2r\_h2} & 8 & 2 & $+2/0$ & $2^{-16.00}$ & $2^{-15.00}$ & $+7.813{\times}10^{-3}$ ($2^{-14.00}$) & $+7.898{\times}10^{-3}$ ($z_0{=}91.5$, $z_{\mathrm{pred}}{=}{+}0.99$) & $+2.00$\,b constructive \\
+\texttt{Keccak200\_2r\_h3} & 8 & 2 & $+2/0$ & $2^{-16.00}$ & $2^{-15.91}$ & $+4.883{\times}10^{-3}$ ($2^{-15.36}$) & $+4.926{\times}10^{-3}$ ($z_0{=}57.1$, $z_{\mathrm{pred}}{=}{+}0.50$) & $+0.64$\,b constructive \\
+\texttt{Keccak200\_2r\_h4} & 8 & 2 & $+2/0$ & $2^{-16.00}$ & $2^{-15.00}$ & $+7.813{\times}10^{-3}$ ($2^{-14.00}$) & $+7.772{\times}10^{-3}$ ($z_0{=}90.0$, $z_{\mathrm{pred}}{=}{-}0.47$) & $+2.00$\,b constructive \\
+\texttt{Keccak200\_2r\_h5} & 7 & 2 & $+1/1$ & $2^{-14.00}$ & $2^{-13.91}$ & $+5.859{\times}10^{-3}$ ($2^{-14.83}$) & $+5.845{\times}10^{-3}$ ($z_0{=}67.7$, $z_{\mathrm{pred}}{=}{-}0.16$) & $-0.92$\,b destructive \\
+\texttt{Keccak200\_2r\_hull} & 7 & 2 & $+1/1$ & $2^{-14.00}$ & $2^{-13.91}$ & $-5.859{\times}10^{-3}$ ($2^{-14.83}$) & $-5.756{\times}10^{-3}$ ($z_0{=}66.7$, $z_{\mathrm{pred}}{=}{+}1.20$) & $-0.92$\,b destructive \\
+\midrule
+\texttt{Keccak400\_2r\_h0} & 8 & \textbf{2 (All $w$)} & $+1/1$ & $2^{-16.00}$ & $2^{-15.00}$ & \textbf{$0$ (DRAT)} & $+3.575{\times}10^{-5}$ ($z_0{=}0.4$) & \textbf{All-$w$ exact zero} \\
+\texttt{Keccak400\_2r\_h1} & 8 & 2 & $+2/0$ & $2^{-16.00}$ & $2^{-15.91}$ & $+4.883{\times}10^{-3}$ ($2^{-15.36}$) & $+4.836{\times}10^{-3}$ ($z_0{=}56.0$, $z_{\mathrm{pred}}{=}{-}0.54$) & $+0.64$\,b constructive \\
+\texttt{Keccak400\_2r\_h2} & 8 & \textbf{2 (All $w$)} & $+1/1$ & $2^{-16.00}$ & $2^{-15.00}$ & \textbf{$0$ (DRAT)} & $-4.788{\times}10^{-5}$ ($z_0{=}0.6$) & \textbf{All-$w$ exact zero} \\
+\midrule
+\texttt{K1600\_2r\_L0b0} & 11 & 1 ($w{\le}16$) & $+1/0$ & $2^{-22.00}$ & $2^{-22.00}$ & $+4.883{\times}10^{-4}$ ($2^{-22.00}$) & $+4.639{\times}10^{-4}$ ($N{=}2^{30}$, $z_0{=}15.2$, $z_{\mathrm{pred}}{=}{-}0.80$) & 1-trail ($w{\le}16$ UNSAT) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+All three interference regimes appear on real FIPS~202 \textsc{Keccak} silicon, every single measurement matching its signed prediction within $|z_{\mathrm{pred}}| \le 1.20\sigma$:
+(1)~\textsc{Keccak}-$p[200]$ yields $+2.00$\,b constructive pairs (\texttt{h0/h1/h2/h4}, $90\sigma$) and $-0.92$\,b destructive pairs (\texttt{h5}, \texttt{hull}, $67\sigma$);
+(2)~\textsc{Keccak}-$p[400]$ yields two \textbf{\texttt{drat-trim}-certified all-weights exact-zero hulls} (\texttt{Keccak400\_2r\_h0} and \texttt{h2}: blocking their 2 trails on the unconstrained CNF proves UNSAT in $0.004$\,s, matching real silicon at $z_0{=}0.4$ / $0.6$ despite Parseval $2^{-15.00}$) alongside constructive \texttt{h1} ($56\sigma$);
+(3)~on \textsc{Keccak}-$f[1600]$, our single-trail endpoint \texttt{K1600\_2r\_L0b0} has zero additional trails through $w{\le}16$ and matches silicon at $N{=}2^{30}$ ($+4.639{\times}10^{-4}$ vs.\ $+4.883{\times}10^{-4}$, $z_0{=}15.20$, $z_{\mathrm{pred}}{=}{-}0.80$). Slice-restricted twin-trail search on 64-bit \textsc{Keccak}-$f[1600]$ proved UNSAT through $w{\le}16$ (consistent with the 25 $\rho$ offsets being distinct modulo~64, unlike modulo~8 or~16), while unconstrained multi-trail hulls at higher weight or 3+ rounds of \textsc{Keccak}-$f[1600]$ remain open. (On 3-round \textsc{Keccak}-$p[200]$, SAT proved $w{\le}9$ UNSAT and located an optimal $w{=}10$ single trail with zero additional trails through $w{\le}14$.)
+
+\subsection{Coupled-Carry Ghost Trails in ARX Differential Hulls}
+\label{sec:ghosts}
+
+While ignoring trail signs in linear hulls causes both under- and over-estimation, ignoring cross-addition carry coupling in ARX differential hulls produces the dual failure mode: large Markov differential clusters whose constituent trails admit zero real 32-bit states. Table~\ref{tab:ghosts} contrasts exact AllSAT differential hulls, Z3 bit-vector audits, and real 32-thread \textsc{BLAKE3} runs ($N{=}2^{28}$) on 256-bit folded zero-message \textsc{BLAKE3} ($m{=}0$) versus 128-bit 3-input collision hulls (\texttt{0xA} domain, $z = (a + b + m_i)\bmod 2^{32}$).
+
+\begin{table}[tbp]
+\centering
+\caption{Differential hull clustering vs.\ exact 32-bit bit-vector Z3 carry audits and 32-thread \textsc{BLAKE3} measurements ($N{=}2^{28}$, \texttt{bt1\_folded\_hulls}, \texttt{exp7\_z3\_all718}). Two-input $m{=}0$ hulls match silicon to four digits; 3-input \texttt{0xA} hulls yield $1/1$ ($\HR{=}2$) and \textbf{all $718/718$} ($\HR{=}3$) Z3-proven globally unsatisfiable ghost trails.}
+\label{tab:ghosts}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrll@{}}
+\toprule
+\textsc{BLAKE3} Diff.\ Hull & $w_{\min}$ & $w_{\max}$ & Trails & Single & Markov Hull & Clust. & Exact Z3 BV Audit & Real Silicon ($N{=}2^{28}$) \\
+\midrule
+\texttt{G\_carry\_b15} (1 QR) & 6 & 16 & 1 & $2^{-6.00}$ & $2^{-6.00}$ & $0.00$\,b & $1/1$ SAT & $2^{-6.00}$ ($4{,}193{,}873$, ratio $0.9999$) \\
+\texttt{G\_carry\_b0} (1 QR) & 8 & 18 & 1 & $2^{-8.00}$ & $2^{-8.00}$ & $0.00$\,b & $1/1$ SAT & $2^{-8.00}$ ($1{,}048{,}340$, ratio $0.9998$) \\
+\texttt{Fold256\_free\_HR2} & 2 & 14 & 1 & $2^{-2.00}$ & $2^{-2.00}$ & $0.00$\,b & $1/1$ SAT & $2^{-2.00}$ ($67{,}106{,}211$, ratio $1.0000$) \\
+\texttt{Fold256\_free\_HR3} & 12 & 22 & 1 & $2^{-12.00}$ & $2^{-12.00}$ & $0.00$\,b & $1/1$ SAT & $2^{-12.00}$ ($65{,}713$, ratio $1.0027$) \\
+\texttt{Fold256\_0x4\_HR2} & 37 & 45 & 2 & $2^{-37.00}$ & $2^{-36.96}$ & $0.04$\,b & $2/2$ SAT & below $2^{-28}$ \\
+\texttt{Fold256\_free\_HR4} & 48 & 56 & 1 & $2^{-48.00}$ & $2^{-48.00}$ & $0.00$\,b & $1$ Z3 timeout & below $2^{-28}$ \\
+\midrule
+\texttt{Fold128\_Quad\_HR2} & 6 & 16 & 1 & $2^{-6.00}$ & $2^{-6.00}$ & $0.00$\,b & \textbf{$0/1$ SAT ($1/1$ UNSAT)} & \textbf{$0/2^{28}$ hits} (exp.\ $4.19{\times}10^6$) \\
+\texttt{Fold128\_Quad\_HR3} & 32 & 40 & \textbf{718} & $2^{-32.00}$ & $2^{-28.83}$ & $+3.17$\,b & \textbf{$0/718$ SAT ($718/718$ UNSAT)} & $0/2^{28}$ hits (exp.\ $0.56$; Z3 decisive) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Separating the two 3-input cases clearly: at $\HR{=}2$ (\texttt{Fold128\_Quad\_HR2}), the single weight-6 trail predicts $4.19{\times}10^6$ collisions in $2^{28}$ trials, yet real \textsc{BLAKE3} produces $0/2^{28}$ and Z3 proves the trail UNSAT---decisive empirical and formal falsification. At $\HR{=}3$ (\texttt{Fold128\_Quad\_HR3}), the Markov hull sum $2^{-28.83}$ predicts only $0.56$ collisions in $2^{28}$ trials, so observing $0/2^{28}$ is not by itself statistically decisive; instead, our exhaustive 48-core Z3 audit resolves the cluster formally, proving \textbf{all $718/718$ trails ($100\%$)} globally unsatisfiable in $5.4$\,s. The mechanism is carry coupling: decomposing $a' = a + b + m_i$ into two independent 2-input Lipmaa--Moriai steps discards shared MSB sign-bit cancellation ($\texttt{0x80000000}$) across parallel columns. (On an isolated 1-step \textsc{SHA-256} 1-bit differential audit in \texttt{exp2}, all $8/8$ transitions were Z3-SAT because one step leaves chaining words unconstrained.) A sound over-approximating relaxation therefore provides a rigorous \emph{lower bound on minimum single-trail weight} (equivalently an upper bound on best single-trail probability), whereas its Markov hull sum $\sum 2^{-\wt(\Omega)}$ can severely overestimate real collision probability until every trail is audited against an exact bit-vector model.
+
+\section{Implications, Limitations, and Conclusion}
+\label{sec:conclusion}
+
+Our five-primitive study establishes four actionable engineering rules for automated symmetric cryptanalysis:
+\begin{enumerate}\setlength{\itemsep}{2pt}
+  \item \textbf{Compute exact trail signs on keyless and constant-added primitives.} On keyless \textsc{BLAKE3}, \textsc{ChaCha}, and \textsc{Keccak}-$p[200/400]$, hulls with identical trail counts and identical Parseval sums range from \texttt{drat-trim}-certified exact zero (\textsc{Keccak}-$p[400]$, 4-step \textsc{SHA-256}) to $+6.29$\,b constructive partial sums (\textsc{BLAKE3} $\HR{=}4$). On \textsc{SHA-256}, real FIPS~180-4 round constants deterministically swing a single 2-step hull by $248\times$--$253\times$ ($7.96$--$7.98$\,b) and invert its sign.
+  \item \textbf{Never infer an all-weights zero hull from low-weight inspection alone.} Our \texttt{drat-trim} involution-break audit showed that \texttt{BLAKE3\_HR4\_ep0} and \texttt{ep1} cancel identically across 27 and 31 consecutive weight shells ($w{\le}52$ and $w{\le}56$), yet admit genuine involution-breaking trails at $w{\le}56$ and $w{\le}60$. Pairing Theorem~\ref{thm:involution} with global SAT/\texttt{drat-trim} auditing cleanly separates proven all-weights zeros from deep finite-shell suppressions.
+  \item \textbf{Audit per-key signed tails in block ciphers.} Even when independent round keys restore Parseval RMS in expectation (\textsc{SPECK-64/128}), per-key signed trail sums track real silicon at $r > 0.99$ and expose $4{,}200\times$ ($12.05$\,b) weak-key amplification within a single 6-round hull.
+  \item \textbf{Pair every multi-trail ARX differential cluster with an exact bit-vector audit.} Relaxed 3-input models can manufacture hundreds of locally valid trails ($718/718$ Z3-UNSAT on \texttt{Fold128\_Quad\_HR3}) that admit zero real collisions.
+\end{enumerate}
+
+\paragraph{Limitations and open directions.}
+Explicit trail enumeration via projected AllSAT scales poorly once individual shells exceed $10^5$ trails (e.g., $\HR{\ge}5$ in \textsc{BLAKE3}/\textsc{ChaCha} or unconstrained 3-round \textsc{Keccak}-$f[1600]$), leaving higher-weight shells ($w{\ge}34$) unenumerated for our constructive $\HR{=}4$ \textsc{BLAKE3}/\textsc{ChaCha} case studies. Integrating sign parity directly into projected weighted model counters (\#SAT)---and using Theorem~\ref{thm:involution} to quotient out involutive zero-sum subspaces before counting---is a promising direction for pushing exact signed-hull analysis to 2.5--3.0 rounds of \textsc{BLAKE3}/\textsc{ChaCha} and larger \textsc{Keccak} widths. None of our reduced-round findings threaten full-round \textsc{BLAKE3} (7 rounds, used in $\BLINCS$~\cite{BLINCSWB}), \textsc{ChaCha20} (20 rounds), \textsc{SHA-256} (64 steps), or \textsc{SHA-3} (24 rounds).
+
+\appendix
+\section{Lean~4.34.1 Theorem Inventory and Dual-Hashed Archive}
+\label{app:repro}
+
+\paragraph{Lean~4.34.1 theorem inventory (\texttt{lean/ArxSignedHulls.lean}).}
+The file compiles standalone via \texttt{lean ArxSignedHulls.lean} under Lean~4.34.1~\cite{dMU21} using only the default core prelude (including \texttt{Init.Omega}; zero external imports, zero Mathlib, zero \texttt{sorry}, zero \texttt{native\_decide}). The Axioms column below records the exact output of \texttt{\#print axioms} (where \texttt{omega} introduces \texttt{[propext, Quot.sound]} on \texttt{const\_add\_walsh\_bit}), and \texttt{involution\_hull\_sum\_zero} carries explicit hypothesis \texttt{h\_le} ($\forall t\in\text{trails},\,\wt(t)\le w_{\max}$) so integer scaling by $2^{w_{\max}-\wt(t)}$ is exact without \texttt{Nat} saturation:
+\begin{center}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}ll>{\raggedright\arraybackslash}X@{}}
+\toprule
+Theorem Name & Axioms & Exact Proven Statement \\
+\midrule
+\texttt{wallen\_signed\_step\_exact} & none & Exact 32-case bit-level Wall\'en step for $u\in\{0,1\}$ \\
+\texttt{wallen\_nbit\_walsh\_exact} & \texttt{propext} & Full $n$-bit inductive Wall\'en Walsh sum for all $n\in\mathbb{N}$ \\
+\texttt{wallen\_mod2n\_exact} & \texttt{propext} & Corollary for $n$-bit $(x+y)\bmod 2^n$ ($u_{\mathrm{top}}{=}0, c_0{=}0$) \\
+\texttt{wallenBitSign\_neg\_iff} & none & Exact characterization of sign flip $(p_i, q_i){=}(1,1)$ \\
+\texttt{coherent\_extension\_positive} & none & Single-bit positive sign whenever $\alpha_i{=}\gamma_i$ or $\beta_i{=}\gamma_i$ \\
+\texttt{generalized\_lsb\_carry\_fork\_iff} & none & Exact 64-case iff law: sign flips $\iff \alpha_{c,0}{\oplus}\alpha_{d_1,0}{\oplus}\alpha_{d_2,0}{\oplus}\gamma_{c_2,0}{=}0$ \\
+\texttt{active\_bit0\_breaks\_involution} & none & Parity $=1$ preserves sign constructively for arbitrary $\mathrm{tap}_0$ \\
+\texttt{carrySumBit1\_eq\_maj3} & none & Chained bit-1 carry XOR equals $\maj(c_0, d_{1,0}, d_{2,0})$ \\
+\texttt{chained\_carry\_bit1\_balanced} & none & Direct 3-bit $\maj$ balancedness sum $=0$ \\
+\texttt{involution\_hull\_sum\_zero} & \texttt{propext, choice, Quot} & Bijection-reindexing (\texttt{List.Perm}) zero-sum on any duplicate-free list \\
+\texttt{sha256\_ch\_walsh\_exact} & none & Exact signed 1-bit Walsh sum for \textsc{SHA-256} $\chf$ \\
+\texttt{sha256\_maj\_walsh\_exact} & none & Exact signed 1-bit Walsh sum for \textsc{SHA-256} $\maj$ \\
+\texttt{const\_add\_walsh\_bit} & \texttt{propext, Quot.sound} & Exact 1-bit constant-addition Fourier inversion identity \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Dual-hashed reproducibility archive.}
+All SAT/AllSAT scripts (\texttt{signed\_arx\_core.py}, \texttt{exp1}--\texttt{exp8}), \texttt{allsat\_hull.cpp}, \texttt{ArxSignedHulls.lean}, \texttt{drat-trim} certificates and 32-thread C logs, and JSON spectra are archived with verified dual \texttt{SHA256SUMS} and \texttt{BLAKE3SUMS} manifests on the \texttt{data} branch of \texttt{devonjonte/bench-hashes} (with a DOI-bearing archival snapshot planned upon submission):
+\begin{center}\small\texttt{2026-12-11-when-trails-align-signed-hulls/}\end{center}
+
+\section{Reproducible Flagship Endpoints and \texttt{drat-trim} Certificate Digests}
+\label{app:certs}
+
+To make our headline endpoints and certificate dimensions directly inspectable in the manuscript, Table~\ref{tab:certs} records exact CNF dimensions and 12-hex-character SHA-256 and BLAKE3 prefixes of all five archived \texttt{drat-trim}-verified UNSAT certificates (full 64-hex digests and raw \texttt{.cnf}/\texttt{.drat} files are in \texttt{SHA256SUMS}/\texttt{BLAKE3SUMS}, verified via \texttt{drat-trim <file>.cnf <file>.drat}), and the list below gives exact nonzero word masks \texttt{(word\_index, hex)} for key endpoints:
+\begin{itemize}\setlength{\itemsep}{1pt}\scriptsize
+  \item \texttt{SHA256\_4s\_hull} (4 steps, $W_r{=}0$, words $a..h = 0..7$): $\Gamma_{\mathrm{in}} =$ [(0, \texttt{0x1}), (1, \texttt{0x1})]; $\Gamma_{\mathrm{out}} =$ [(0, \texttt{0x1}), (1, \texttt{0x00402004}), (2, \texttt{0x00402005}), (4, \texttt{0x1}), (5, \texttt{0x1})].
+  \item \texttt{SHA256\_2s\_Kflip} (2 steps, $W_r{=}0$): $\Gamma_{\mathrm{in}} =$ [(3, \texttt{0x80000000}), (4, \texttt{0x01800630}), (6, \texttt{0x80000000}), (7, \texttt{0x80000000})]; $\Gamma_{\mathrm{out}} =$ [(5, \texttt{0x80000000})].
+  \item \texttt{BLAKE3\_HR3} (1.5r, $m{=}0$, 16 words): $\Gamma_{\mathrm{in}} =$ [(0, \texttt{0x10000001}), (4, \texttt{0x10001001}), (8, \texttt{0x00001000}), (12, \texttt{0x18000000})]; full $\Gamma_{\mathrm{out}}$ and $\HR{=}4$ endpoints \texttt{ep0}--\texttt{ep3} are in \texttt{exp1\_results.json} and \texttt{exp4\_deep\_results.json}.
+  \item \texttt{Keccak400\_2r\_h0} (2r, 16-b lanes, index $5x{+}y$): $\Gamma_{\mathrm{out}} =$ [(0, \texttt{0x0001}), (6, \texttt{0x2000}), (17, \texttt{0x0002}), (19, \texttt{0x0200})]; full 25-lane $\Gamma_{\mathrm{in}}$ is in \texttt{exp8\_k400\_k200\_3r.json}.
+\end{itemize}
+
+\begin{table}[tbp]
+\centering
+\caption{Archived \texttt{drat-trim}-verified UNSAT certificates (every certificate returned \texttt{s VERIFIED}) with exact CNF dimensions and dual SHA-256 / BLAKE3 12-hex prefixes.}
+\label{tab:certs}
+\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Certificate & Vars & Clauses & CNF Bytes & CNF SHA-256 & CNF BLAKE3 & DRAT SHA-256 & DRAT BLAKE3 \\
+\midrule
+\texttt{BLAKE3\_HR4\_ep0\_w52} & 117,767 & 257,552 & 4,760,849 & \texttt{03082b780e98} & \texttt{fa0f30d8e8b0} & \texttt{5f631b80b58d} & \texttt{7af6ef411157} \\
+\texttt{BLAKE3\_HR4\_ep1\_w56} & 125,699 & 273,412 & 5,080,269 & \texttt{6352567c4157} & \texttt{f5b8389e3232} & \texttt{9f5d682f1831} & \texttt{8e53b953d5a8} \\
+\texttt{SHA256\_4s\_exact\_allw} & 7,152 & 21,954 & 412,855 & \texttt{b29cea671fe3} & \texttt{f8013ed05de7} & \texttt{69b11c8814f9} & \texttt{f5032c1bbda9} \\
+\texttt{Keccak400\_2r\_h0\_allw} & 3,520 & 23,202 & 562,474 & \texttt{d562d718e557} & \texttt{d1dc66734e1e} & \texttt{1b2480779fa2} & \texttt{f77cb7a5b260} \\
+\texttt{Keccak400\_2r\_h2\_allw} & 3,520 & 23,202 & 562,473 & \texttt{c03d4588e68b} & \texttt{060cd2a30ef4} & \texttt{6b7af6b7abff} & \texttt{ea80a8323526} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{thebibliography}{99}
+\scriptsize\setlength{\itemsep}{1.1pt}
+\bibitem{LM01} H.~Lipmaa and S.~Moriai, ``Efficient Algorithms for Computing Differential Properties of Addition,'' \emph{FSE 2001}, LNCS 2355, pp.~336--350, 2001.
+\bibitem{Wallen03} J.~Wall\'en, ``Linear Approximations of Addition Modulo $2^n$,'' \emph{FSE 2003}, LNCS 2887, pp.~261--273, 2003.
+\bibitem{Nyberg94} K.~Nyberg, ``Linear Approximation of Block Ciphers,'' \emph{EUROCRYPT 1994}, LNCS 950, pp.~439--444, 1995.
+\bibitem{DR07} J.~Daemen and V.~Rijmen, ``Probability Distributions of Correlation and Differentials in Block Ciphers,'' \emph{J.~Math.\ Cryptol.}, 1(3):221--242, 2007.
+\bibitem{BN14} C.~Blondeau and K.~Nyberg, ``Links Between Truncated Differential and Multidimensional Linear Properties of Block Ciphers and Underlying Attack Complexities,'' \emph{EUROCRYPT 2014}, LNCS 8441, pp.~165--182, 2014.
+\bibitem{BR14} A.~Bogdanov and V.~Rijmen, ``Linear Hulls with Correlation Zero and Linear Cryptanalysis of Block Ciphers,'' \emph{Des.\ Codes Cryptogr.}, 70(3):369--383, 2014.
+\bibitem{AL16} T.~Ashur and Y.~Liu, ``Rotational Cryptanalysis in the Presence of Constants,'' \emph{IACR ToSC 2016(1)}, pp.~57--70, 2016.
+\bibitem{Sinz05} C.~Sinz, ``Towards an Optimal CNF Encoding of Boolean Cardinality Constraints,'' \emph{CP 2005}, LNCS 3709, pp.~827--831, 2005.
+\bibitem{dMB08} L.~de~Moura and N.~Bj\o rner, ``Z3: An Efficient SMT Solver,'' \emph{TACAS 2008}, LNCS 4963, pp.~337--340, 2008.
+\bibitem{dMU21} L.~de~Moura and S.~Ullrich, ``The Lean~4 Theorem Prover and Programming Language,'' \emph{CADE 2021}, LNCS 12699, pp.~625--635, 2021.
+\bibitem{MP13} N.~Mouha and B.~Preneel, ``Towards Finding Optimal Differential Characteristics for ARX: Application to Salsa20,'' IACR ePrint 2013/328, 2013.
+\bibitem{BLT20} C.~Beierle, G.~Leander, and Y.~Todo, ``Improved Differential-Linear Attacks with Applications to ARX Ciphers,'' \emph{CRYPTO 2020}, LNCS 12172, pp.~329--358, 2020.
+\bibitem{CS21} M.~Coutinho and T.~C.~Souza Neto, ``Improved Linear Approximations to ARX Ciphers and Attacks against ChaCha,'' \emph{EUROCRYPT 2021}, LNCS 12696, pp.~711--740, 2021.
+\bibitem{XLJWM22} Z.~Xu, Y.~Li, L.~Jiao, M.~Wang, and W.~Meier, ``Do NOT Misuse the Markov Cipher Assumption---Automatic Search for Differential and Impossible Differential Characteristics in ARX Ciphers,'' IACR ePrint 2022/135, 2022.
+\bibitem{FIPS180} National Institute of Standards and Technology (NIST), \emph{Secure Hash Standard (SHS)}, FIPS PUB 180-4, August 2015.
+\bibitem{FIPS202} National Institute of Standards and Technology (NIST), \emph{SHA-3 Standard: Permutation-Based Hash and Extendable-Output Functions}, FIPS PUB 202, August 2015.
+\bibitem{RFC8439} Y.~Nir and A.~Langley, ``ChaCha20 and Poly1305 for IETF Protocols,'' IETF RFC~8439, June 2018.
+\bibitem{SPECK13} R.~Beaulieu, D.~Shors, J.~Smith, S.~Treatman-Clark, B.~Weeks, and L.~Wingers, ``The SIMON and SPECK Families of Lightweight Block Ciphers,'' IACR ePrint 2013/404, 2013.
+\bibitem{BLAKE3Spec} J.~O'Connor, J.-P.~Aumasson, S.~Neves, and Zooko, ``BLAKE3: One Function, Fast Everywhere,'' Specification, January 2020.
+\bibitem{BLINCSWB} D.~Jonte, ``White-Box Cryptanalysis of $\BLINCS$: Complete 7-Round BLAKE3 Bounds, Exact Multi-Trail Hulls, and Verified 2D Surface-Code Quantum Cost,'' Companion Shielded Labs Technical Report (\texttt{BLINCS\_WHITEBOX.pdf}, not independently peer-reviewed), December 2026.
+\end{thebibliography}
+
+\end{document}
