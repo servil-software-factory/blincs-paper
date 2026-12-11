@@ -1400,19 +1400,31 @@ def BadColForUser {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt R
       let xCutFor := chainIter (Pi.wotsStep P l.val tree leaf c.val) df (dc - df) (sig.wotsSig l c)
       chainSuffixHasCol (Pi.wotsStep P l.val tree leaf c.val) dc (4 - dc) xCutHon xCutFor))
 
-/-- Concrete `SM-PRE` win in `G_3`: explicit preimage `rho` of honest cut-point `x_{c, dc}` at
-unrevealed step `dc - 1` (`1 ≤ dc ≤ 4`)! -/
+/-- Deterministic candidate preimage extracted directly from forged WOTS element `sig.wotsSig l c`
+by advancing from forged cut-point `df` to `dc - 1` (NEVER touches any hidden honest coin!). -/
+def forgedWotsPre {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt Rand)
+    (P : Seed) (l : Fin 3) (tree leaf : Nat) (mF mHon : N) (sig : Sig128 N Rand) (c : Fin 64) : N :=
+  let df := cutPointOf Pi mF c
+  let dc := cutPointOf Pi mHon c
+  chainIter (Pi.wotsStep P l.val tree leaf c.val) df (dc - 1 - df) (sig.wotsSig l c)
+
+/-- Concrete `SM-PRE` win in `G_3`: constructive forgery-derived preimage `forgedWotsPre ...`
+(strictly bound to `sig.wotsSig l c` with `df < dc`; NEVER an unbound existential `∃ rho`!)
+inverting honest cut-point `x_{c, dc}` at unrevealed step `dc - 1`. -/
 def ConcretePreWin {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt Rand)
     (P : Seed) (uc : UserCoins N) (msg : Msg) (sig : Sig128 N Rand) : Prop :=
   let flv := forsLeafHashesOf Pi P uc.forsSk
-  let J := (Pi.hMsg P sig.rand msg).1
-  ∃ (l : Fin 3) (c : Fin 64) (rho : N),
+  let (J, fidx) := Pi.hMsg P sig.rand msg
+  ∃ (l : Fin 3) (c : Fin 64),
     let tree := htTree J l
     let leaf := htLeaf J l
     let mHon := honestTargetMsg Pi P flv uc 3 J l
+    let mF := forgedLayerMsg Pi P J fidx sig l
     let dc := cutPointOf Pi mHon c
-    1 ≤ dc ∧
-    Pi.wotsStep P l.val tree leaf c.val (dc - 1) rho =
+    let df := cutPointOf Pi mF c
+    df < dc ∧
+    Pi.wotsStep P l.val tree leaf c.val (dc - 1)
+      (forgedWotsPre Pi P l tree leaf mF mHon sig c) =
       hybridWotsCut Pi P uc 3 l tree leaf mHon c
 
 /-- Concrete adaptive-opening `SM-oPRE` win: explicit preimage of an UNOPENED FORS leaf hash! -/
@@ -1436,9 +1448,9 @@ def ConcreteItsrWin {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt
 /-! ### Top-Down Concrete 3-Layer `G_3` Pointwise Exhaustion -/
 
 /-- Exact layer-`l` top-down extraction in `G_3`: if forged layer-`l` root equals honest layer-`l`
-root and `¬BadColForUser`, then either `mFor ≠ mHon` yields `ConcretePreWin`, OR `mFor = mHon`,
-`sig.wotsSig l = honest wotsCut`, and `sig.htAuth l = honest htAuth`! -/
-private theorem htLayer_extract_g3 {N Seed Msg Opt Rand : Type} [DecidableEq N]
+root and `¬BadColForUser`, then either `mFor ≠ mHon` yields constructive `ConcretePreWin`, OR
+`mFor = mHon`, `sig.wotsSig l = honest wotsCut`, and `sig.htAuth l = honest htAuth`! -/
+theorem htLayer_extract_g3 {N Seed Msg Opt Rand : Type} [DecidableEq N]
     (Pi : SlincsPrim N Seed Msg Opt Rand) (P : Seed) (uc : UserCoins N)
     (Q : List (Msg × Sig128 N Rand)) (msg : Msg) (sig : Sig128 N Rand)
     (hwf : sig.wellFormed) (hnbad : ¬ BadColForUser Pi P uc 3 Q msg sig)
@@ -1619,8 +1631,8 @@ private theorem htLayer_extract_g3 {N Seed Msg Opt Rand : Type} [DecidableEq N]
       have hcol := chainSuffix_diff_eq_hasCol (Pi.wotsStep P l.val (htTree J l) (htLeaf J l) c.val)
         dc (4 - dc) _ _ (Ne.symm hne_cut) hc_end
       exact hD_not (Or.inr (Or.inr ⟨c, Nat.le_of_lt hdf_lt_dc, hcol⟩))
-    let rho := chainIter (Pi.wotsStep P l.val (htTree J l) (htLeaf J l) c.val) df (dc - 1 - df) (sig.wotsSig l c)
-    refine ⟨l, c, rho, hdc1, ?_⟩
+    refine ⟨l, c, hdf_lt_dc, ?_⟩
+    dsimp only [forgedWotsPre]
     have hdec : dc - df = (dc - 1 - df) + 1 := by omega
     have hidx : df + (dc - 1 - df) = dc - 1 := by omega
     rw [hdec, chainIter_split, hidx] at hcut_eq
@@ -1916,6 +1928,110 @@ theorem honest_sig_not_itsrWin {N Seed Msg Opt Rand : Type}
   intro ⟨hfresh, _⟩
   exact hfresh (msg, signHybrid Pi P uc 3 rand msg) hmem ⟨rfl, rfl⟩
 
+/-- Helper: on an honest `signHybrid` signature, `forgedLayerMsg` equals `honestTargetMsg` at every layer. -/
+private theorem honest_forgedLayerMsg_eq {N Seed Msg Opt Rand : Type}
+    (Pi : SlincsPrim N Seed Msg Opt Rand) (P : Seed) (uc : UserCoins N)
+    (t : Nat) (rand : Rand) (msg : Msg) :
+    let sig := signHybrid Pi P uc t rand msg
+    let (J, fidx) := Pi.hMsg P rand msg
+    ∀ l : Fin 3,
+      forgedLayerMsg Pi P J fidx sig l =
+        honestTargetMsg Pi P (forsLeafHashesOf Pi P uc.forsSk) uc t J l := by
+  intro sig
+  cases hm : Pi.hMsg P rand msg with
+  | mk J fidx =>
+    dsimp only
+    let flv := forsLeafHashesOf Pi P uc.forsSk
+    have hJ : J < 2 ^ 30 := by
+      have h1 := Pi.hMsg_J_lt P rand msg; rw [hm] at h1; exact h1
+    have hfidx : ∀ i : Fin 16, fidx i < 2 ^ 11 := by
+      intro i; have h1 := Pi.hMsg_fidx_lt P rand msg i; rw [hm] at h1; exact h1
+    have hfsk : ∀ i : Fin 16, sig.forsSk i = uc.forsSk J i (fidx i) := by
+      intro i; dsimp only [sig]; unfold signHybrid; rw [hm]
+    have hfauth : ∀ i : Fin 16, sig.forsAuth i = buildForsAuthFromLeaves Pi P flv J i (fidx i) := by
+      intro i; dsimp only [sig]; unfold signHybrid; rw [hm]
+    have hwsig : ∀ l c, sig.wotsSig l c = hybridWotsCut Pi P uc t l (htTree J l) (htLeaf J l)
+        (honestTargetMsg Pi P flv uc t J l) c := by
+      intro l c; dsimp only [sig]; unfold signHybrid; rw [hm]
+    have hha : ∀ l, sig.htAuth l = buildHtAuth Pi P flv uc t J l := by
+      intro l; dsimp only [sig]; unfold signHybrid; rw [hm]
+    have hri : ∀ i : Fin 16,
+        merkleEval (Pi.forsNode P J i.val) 0 (fidx i)
+          (Pi.forsLeaf P J i.val (fidx i) (sig.forsSk i)) (sig.forsAuth i) =
+        buildForsTreeRootFromLeaves Pi P flv J i := by
+      intro i; rw [hfsk i, hfauth i]
+      exact merkleEval_merkleAuth (Pi.forsNode P J i.val) (fun g => flv J i g) 11 (fidx i) (hfidx i)
+    have hm0 : verifyForsPk Pi P J fidx sig = buildForsPkFromLeaves Pi P flv J := by
+      unfold verifyForsPk buildForsPkFromLeaves; dsimp only
+      apply congrArg (quadFold16 (Pi.forsQuad P J) Pi.defNode)
+      apply congrArg List.ofFn; funext i; exact hri i
+    have hw_ok : ∀ (l : Fin 3) (m : N),
+        verifyWotsPk Pi P l (htTree J l) (htLeaf J l) m
+          (fun c => hybridWotsCut Pi P uc t l (htTree J l) (htLeaf J l) m c) =
+        hybridWotsPk Pi P uc t l (htTree J l) (htLeaf J l) m := by
+      intro l m; unfold verifyWotsPk hybridWotsPk hybridWotsCut hybridWotsEnd
+      dsimp only; apply congrArg (quadFold64 _ _); apply congrArg List.ofFn; funext c
+      have hvc : verStepOf Pi m c = 4 - cutPointOf Pi m c := by
+        unfold cutPointOf; have := verStepOf_le4 Pi m c; omega
+      rw [hvc]
+      exact hybridChain_complete_eq_pk _ t _ (cutPointOf_le4 Pi m c) _ _ _ _
+    have hm1 : verifyHtLayer Pi P J ⟨0, by decide⟩ (buildForsPkFromLeaves Pi P flv J) sig =
+        buildHtRoot0 Pi P flv uc t (J >>> 8) := by
+      unfold verifyHtLayer
+      have hws0 : sig.wotsSig ⟨0, by decide⟩ = fun c => hybridWotsCut Pi P uc t ⟨0, by decide⟩
+          (htTree J ⟨0, by decide⟩) (htLeaf J ⟨0, by decide⟩) (buildForsPkFromLeaves Pi P flv J) c := by
+        funext c; exact hwsig ⟨0, by decide⟩ c
+      dsimp only; rw [hws0, hw_ok ⟨0, by decide⟩, hha ⟨0, by decide⟩]
+      unfold buildHtAuth buildHtRoot0 htTree htLeaf; dsimp only
+      have hJ0 : (J >>> 8) * 256 + J % 256 = J := by simp only [Nat.shiftRight_eq_div_pow]; omega
+      have hl0 : hybridWotsPk Pi P uc t ⟨0, by decide⟩ (J >>> 8) (J % 256)
+            (buildForsPkFromLeaves Pi P flv J) =
+          hybridWotsPk Pi P uc t ⟨0, by decide⟩ (J >>> 8) (J % 256)
+            (buildForsPkFromLeaves Pi P flv ((J >>> 8) * 256 + J % 256)) := by rw [hJ0]
+      rw [hl0]; exact merkleEval_merkleAuth (Pi.htNode P 0 (J >>> 8)) _ 8 (J % 256) (by omega)
+    have hm2 : verifyHtLayer Pi P J ⟨1, by decide⟩ (buildHtRoot0 Pi P flv uc t (J >>> 8)) sig =
+        buildHtRoot1 Pi P flv uc t (J >>> 16) := by
+      unfold verifyHtLayer
+      have hws1 : sig.wotsSig ⟨1, by decide⟩ = fun c => hybridWotsCut Pi P uc t ⟨1, by decide⟩
+          (htTree J ⟨1, by decide⟩) (htLeaf J ⟨1, by decide⟩) (buildHtRoot0 Pi P flv uc t (J >>> 8)) c := by
+        funext c; exact hwsig ⟨1, by decide⟩ c
+      dsimp only; rw [hws1, hw_ok ⟨1, by decide⟩, hha ⟨1, by decide⟩]
+      unfold buildHtAuth buildHtRoot1 htTree htLeaf; dsimp only
+      have hJ1 : (J >>> 16) * 256 + (J >>> 8) % 256 = J >>> 8 := by simp only [Nat.shiftRight_eq_div_pow]; omega
+      have hl1 : hybridWotsPk Pi P uc t ⟨1, by decide⟩ (J >>> 16) ((J >>> 8) % 256)
+            (buildHtRoot0 Pi P flv uc t (J >>> 8)) =
+          hybridWotsPk Pi P uc t ⟨1, by decide⟩ (J >>> 16) ((J >>> 8) % 256)
+            (buildHtRoot0 Pi P flv uc t ((J >>> 16) * 256 + (J >>> 8) % 256)) := by rw [hJ1]
+      rw [hl1]; exact merkleEval_merkleAuth (Pi.htNode P 1 (J >>> 16)) _ 8 ((J >>> 8) % 256) (by omega)
+    intro l
+    rcases l with ⟨lv, hlv⟩
+    have hlcases : lv = 0 ∨ lv = 1 ∨ lv = 2 := by omega
+    rcases hlcases with rfl | rfl | rfl
+    · exact hm0
+    · dsimp only [forgedLayerMsg, honestTargetMsg]; rw [hm0]; exact hm1
+    · dsimp only [forgedLayerMsg, honestTargetMsg]; rw [hm0, hm1]; exact hm2
+
+/-- **Unconditional Non-Vacuity #4:** An honest signature NEVER triggers `ConcretePreWin`
+(ZERO injectivity assumption — refutes vacuity of the `SM-PRE` winning predicate!). -/
+theorem honest_sig_not_preWin {N Seed Msg Opt Rand : Type}
+    (Pi : SlincsPrim N Seed Msg Opt Rand) (P : Seed) (uc : UserCoins N)
+    (rand : Rand) (msg : Msg) :
+    ¬ ConcretePreWin Pi P uc msg (signHybrid Pi P uc 3 rand msg) := by
+  have hrand : (signHybrid Pi P uc 3 rand msg).rand = rand := by
+    unfold signHybrid; cases Pi.hMsg P rand msg; rfl
+  have hfm := honest_forgedLayerMsg_eq Pi P uc 3 rand msg
+  unfold ConcretePreWin
+  rw [hrand]
+  cases hm : Pi.hMsg P rand msg with
+  | mk J fidx =>
+    dsimp only
+    rintro ⟨l, c, hlt, _⟩
+    have hfl : forgedLayerMsg Pi P J fidx (signHybrid Pi P uc 3 rand msg) l =
+        honestTargetMsg Pi P (forsLeafHashesOf Pi P uc.forsSk) uc 3 J l := by
+      have := hfm; rw [hm] at this; exact this l
+    rw [hfl] at hlt
+    exact Nat.lt_irrefl _ hlt
+
 /-- Helper: `BadColForUser` is preserved identically across any two `(uc1, t1)` and `(uc2, t2)`
 having identical `forsSk`, `honestTargetMsg`, `hybridWotsCut`, `hybridWotsEnd`, and `buildHtAuth`. -/
 private theorem badCol_congr {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt Rand)
@@ -2019,11 +2135,6 @@ def runOracle {S Q A Out : Type} (O : S → Q → S × A) :
   | st, .ask q k  =>
       let (st', ans) := O st q
       runOracle O st' (k ans)
-
-/-- Maximum number of oracle queries made along any branch of `A`. -/
-def queryBound {Q A Out : Type} : OracleStrat Q A Out → Nat
-  | .done _  => 0
-  | .ask _ _ => 1
 
 /-- Exact number of queries made by strategy `A` against oracle `O` from state `st`. -/
 def execQueryCount {S Q A Out : Type} (O : S → Q → S × A) :
@@ -2351,13 +2462,88 @@ theorem B_prfMsg_queries_eq {U : Nat} {N Seed Msg Opt Rand : Type}
     runOracle_logOracle_len (fun s qm => signHybrid Pi (tp.P qm.1) (tp.uc qm.1) 0 (F_msg s qm) qm.2)
       0 [] (A (vkHybrid Pi tp.P tp.uc 0))
 
-/-- (3) **Constructive Reduction Wrapper #3 (`B_tcr` -> Standalone `SM-TCR`):**
-Runs `A` in `G_2` under `¬BadSeed` and wins standalone `GameSmTcr` (honest-target single-block
-collision on user `u*`'s OWN Phase-1 tree inputs!) whenever `MuSufWin ∧ MuBadColAt 0` holds. -/
+/-- (3) **Constructive 2-Phase Reduction Wrapper #3 (`B_tcr` -> Standalone 2-Phase `SM-TCR`):**
+Matches Definition 1(3) verbatim:
+- **Phase 1 (`B_tcr_phase1_vk`):** Receives ONLY the target-recording oracle `O_target` (which
+  evaluates the 6 single-block domains `0x5, 0x6, 0x7, 0x9, 0xA, 0xB` under the challenger's hidden
+  seeds WITHOUT revealing `P`), building every user's honest full-tree root from `O_target` alone.
+- **Phase 2 (`B_tcr_phase2_exec`):** Receives `(P_1, ..., P_U)` after Phase 1 closes, simulates `G_2`,
+  and wins `GameSmTcrWin` iff `¬BadSeed P` and the forgery triggers an honest-target single-block
+  collision against user `u*`'s own Phase-1 inputs (`MuBadColAt 0`)! -/
+structure SmTcrPhase1Oracle (U : Nat) (N : Type) where
+  oForsLeaf : Fin U → Nat → Nat → Nat → N → N
+  oForsNode : Fin U → Nat → Nat → Nat → Nat → N → N → N
+  oForsQuad : Fin U → Nat → Nat → Nat → N → N → N → N → N
+  oWotsStep : Fin U → Nat → Nat → Nat → Nat → Nat → N → N
+  oWotsQuad : Fin U → Nat → Nat → Nat → Nat → Nat → N → N → N → N → N
+  oHtNode   : Fin U → Nat → Nat → Nat → Nat → N → N → N
+
+def realSmTcrOracle {U : Nat} {N Seed Msg Opt Rand : Type}
+    (Pi : SlincsPrim N Seed Msg Opt Rand) (P : Fin U → Seed) : SmTcrPhase1Oracle U N where
+  oForsLeaf u := Pi.forsLeaf (P u)
+  oForsNode u := Pi.forsNode (P u)
+  oForsQuad u := Pi.forsQuad (P u)
+  oWotsStep u := Pi.wotsStep (P u)
+  oWotsQuad u := Pi.wotsQuad (P u)
+  oHtNode   u := Pi.htNode (P u)
+
+/-- Phase-1 root construction of `B_tcr` using ONLY `O_target` (ZERO access to `P`!). -/
+def B_tcr_phase1_root {U : Nat} {N Seed Msg Opt Rand : Type}
+    (Pi : SlincsPrim N Seed Msg Opt Rand) (O : SmTcrPhase1Oracle U N)
+    (uc : Fin U → UserCoins N) (u : Fin U) : N :=
+  let wpk2 : Nat → N := fun lf =>
+    quadFold64 (O.oWotsQuad u 2 0 lf) Pi.defNode
+      (List.ofFn fun c : Fin 64 =>
+        chainIter (O.oWotsStep u 2 0 lf c.val) 0 4 ((uc u).wotsSk ⟨2, by decide⟩ 0 lf c))
+  merkleBuild (O.oHtNode u 2 0) wpk2 14 0
+
+/-- Phase-1 soundness: instantiated with the challenger's real `O_target(P)`, `B_tcr_phase1_root`
+reproduces the exact honest layer-2 root of `vkHybrid Pi P uc 0` for every user `u`! -/
+theorem B_tcr_phase1_root_eq {U : Nat} {N Seed Msg Opt Rand : Type}
+    (Pi : SlincsPrim N Seed Msg Opt Rand) (P : Fin U → Seed)
+    (uc : Fin U → UserCoins N) (u : Fin U) :
+    B_tcr_phase1_root Pi (realSmTcrOracle Pi P) uc u = (vkHybrid Pi P uc 0 u).2 := by
+  rfl
+
+/-- Phase-2 execution of `B_tcr`: receives `(P_1, ..., P_U)` and Phase-1 roots `roots`, forms
+`vk u = (P u, roots u)`, runs `A` against the `G_2` signing oracle, and outputs `(tr, (u*, m*, sig*))`. -/
+def B_tcr_phase2_exec {U : Nat} {N Seed Msg Opt Rand : Type}
+    (Pi : SlincsPrim N Seed Msg Opt Rand) (A : MuAdv U N Seed Msg Rand)
+    (P : Fin U → Seed) (roots : Fin U → N) (uc : Fin U → UserCoins N)
+    (randR : Nat → Rand) :
+    (Nat × List ((Fin U × Msg) × Sig128 N Rand)) × (Fin U × Msg × Sig128 N Rand) :=
+  runOracle (logOracle fun s (qm : Fin U × Msg) =>
+      signHybrid Pi (P qm.1) (uc qm.1) 0 (randR s) qm.2)
+    (0, []) (A fun u => (P u, roots u))
+
+theorem B_tcr_phase2_eq_G2 {U : Nat} {N Seed Msg Opt Rand : Type}
+    (Pi : SlincsPrim N Seed Msg Opt Rand) (A : MuAdv U N Seed Msg Rand)
+    (P : Fin U → Seed) (uc : Fin U → UserCoins N) (randR : Nat → Rand) :
+    B_tcr_phase2_exec Pi A P (B_tcr_phase1_root Pi (realSmTcrOracle Pi P) uc) uc randR =
+    execG2t Pi P uc randR 0 A := by
+  unfold B_tcr_phase2_exec execG2t
+  have hvk : (fun u => (P u, B_tcr_phase1_root Pi (realSmTcrOracle Pi P) uc u)) = vkHybrid Pi P uc 0 := by
+    funext u; rw [B_tcr_phase1_root_eq Pi P uc u]; rfl
+  rw [hvk]
+
+/-- Standalone 2-phase `SM-TCR` winning event for `B_tcr`: `¬BadSeed P` and `B_tcr`'s Phase-2 output
+triggers a concrete honest-target single-block collision on user `u*`'s Phase-1 inputs. -/
 def GameSmTcrWin {U : Nat} {N Seed Msg Opt Rand : Type}
     (Pi : SlincsPrim N Seed Msg Opt Rand) (tp : MuTape U N Seed Opt Rand)
     (A : MuAdv U N Seed Msg Rand) (BadSeed : (Fin U → Seed) → Prop) : Prop :=
-  ¬ BadSeed tp.P ∧ MuBadColAt Pi tp.P tp.uc 0 (execG2t Pi tp.P tp.uc tp.randR 0 A)
+  let roots := B_tcr_phase1_root Pi (realSmTcrOracle Pi tp.P) tp.uc
+  let ex := B_tcr_phase2_exec Pi A tp.P roots tp.uc tp.randR
+  ¬ BadSeed tp.P ∧ MuBadColAt Pi tp.P tp.uc 0 ex
+
+theorem B_tcr_sound {U : Nat} {N Seed Msg Opt Rand : Type}
+    (Pi : SlincsPrim N Seed Msg Opt Rand) (tp : MuTape U N Seed Opt Rand)
+    (A : MuAdv U N Seed Msg Rand) (BadSeed : (Fin U → Seed) → Prop)
+    (hnbs : ¬ BadSeed tp.P)
+    (hbc : MuBadColAt Pi tp.P tp.uc 0 (execG2t Pi tp.P tp.uc tp.randR 0 A)) :
+    GameSmTcrWin Pi tp A BadSeed := by
+  unfold GameSmTcrWin; dsimp only
+  rw [B_tcr_phase2_eq_G2 Pi A tp.P tp.uc tp.randR]
+  exact ⟨hnbs, hbc⟩
 
 /-- (4--6) Standalone `SM-UD` Challenge Interface & **Constructive Wrappers #4, #5, #6 (`B_ud1..3`)**:
 Each `B_ud_k` receives ONLY `(P, y)` (NEVER seeing the hidden preimage coin `u_{k-1}` on chains
@@ -2743,23 +2929,26 @@ theorem B_opre_sound {U : Nat} {N Seed Msg Opt Rand : Type}
   exact hno ⟨(m', sig'), (mem_userHistory_iff exec.1.2 exec.2.1 m' sig').mpr htr, hJ, hfi⟩
 
 /-- **(9) Standalone `SM-PRE` Win & Soundness of Constructive Wrapper `B_pre`:**
-By Magic Lemma 2 (`hybridChain_g3_cut_is_pre_target`), EVERY `ConcretePreWin` in `G_3` yields an
-explicit preimage `rho` of `Pi.wotsStep (P u*) l tr lf c (dc - 1) u_pre` where `u_pre = g3PreCoin dc ...`
-is the UNREVEALED uniform coin at step `dc - 1`! -/
+By Magic Lemma 2 (`hybridChain_g3_cut_is_pre_target`), EVERY constructive `ConcretePreWin` in `G_3`
+extracts `forgedWotsPre` directly from `sigStar.wotsSig l c` (with `df < dc`, ZERO unbound `∃ rho`
+and ZERO access to `uPre = g3PreCoin dc ...`!), inverting `Pi.wotsStep (P u*) l tr lf c (dc - 1) uPre`! -/
 def GameSmPreWin {U : Nat} {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt Rand)
     (P : Fin U → Seed) (uc : Fin U → UserCoins N) (BadSeed : (Fin U → Seed) → Prop)
     (uStar : Fin U) (mStar : Msg) (sigStar : Sig128 N Rand) : Prop :=
   let flv := forsLeafHashesOf Pi (P uStar) (uc uStar).forsSk
-  let J := (Pi.hMsg (P uStar) sigStar.rand mStar).1
+  let (J, fidx) := Pi.hMsg (P uStar) sigStar.rand mStar
   ¬ BadSeed P ∧
-  ∃ (l : Fin 3) (c : Fin 64) (rho : N),
+  ∃ (l : Fin 3) (c : Fin 64),
     let tr := htTree J l; let lf := htLeaf J l
     let mHon := honestTargetMsg Pi (P uStar) flv (uc uStar) 3 J l
+    let mF := forgedLayerMsg Pi (P uStar) J fidx sigStar l
     let dc := cutPointOf Pi mHon c
+    let df := cutPointOf Pi mF c
     let uPre := g3PreCoin dc ((uc uStar).wotsSk l tr lf c) ((uc uStar).z1 l tr lf c)
                   ((uc uStar).z2 l tr lf c) ((uc uStar).z3 l tr lf c)
-    1 ≤ dc ∧
-    Pi.wotsStep (P uStar) l.val tr lf c.val (dc - 1) rho =
+    df < dc ∧
+    Pi.wotsStep (P uStar) l.val tr lf c.val (dc - 1)
+      (forgedWotsPre Pi (P uStar) l tr lf mF mHon sigStar c) =
     Pi.wotsStep (P uStar) l.val tr lf c.val (dc - 1) uPre
 
 theorem B_pre_sound {U : Nat} {N Seed Msg Opt Rand : Type}
@@ -2767,19 +2956,46 @@ theorem B_pre_sound {U : Nat} {N Seed Msg Opt Rand : Type}
     (BadSeed : (Fin U → Seed) → Prop) (uStar : Fin U) (mStar : Msg) (sigStar : Sig128 N Rand)
     (hnbs : ¬ BadSeed P) (hpre : ConcretePreWin Pi (P uStar) (uc uStar) mStar sigStar) :
     GameSmPreWin Pi P uc BadSeed uStar mStar sigStar := by
-  rcases hpre with ⟨l, c, rho, hdc1, hstep⟩
-  refine ⟨hnbs, l, c, rho, hdc1, ?_⟩
-  let J := (Pi.hMsg (P uStar) sigStar.rand mStar).1
-  let tr := htTree J l
-  let lf := htLeaf J l
-  let mHon := honestTargetMsg Pi (P uStar) (forsLeafHashesOf Pi (P uStar) (uc uStar).forsSk) (uc uStar) 3 J l
-  have hcut_eq := hybridChain_g3_cut_is_pre_target
-    (Pi.wotsStep (P uStar) l.val tr lf c.val)
-    (cutPointOf Pi mHon c) hdc1 (cutPointOf_le4 Pi mHon c)
-    ((uc uStar).wotsSk l tr lf c) ((uc uStar).z1 l tr lf c)
-    ((uc uStar).z2 l tr lf c) ((uc uStar).z3 l tr lf c)
-  change Pi.wotsStep (P uStar) l.val tr lf c.val (cutPointOf Pi mHon c - 1) rho = _
-  rw [← hcut_eq]; exact hstep
+  unfold ConcretePreWin at hpre
+  unfold GameSmPreWin
+  cases hm : Pi.hMsg (P uStar) sigStar.rand mStar with
+  | mk J fidx =>
+    rw [hm] at hpre
+    dsimp only at hpre ⊢
+    rcases hpre with ⟨l, c, hlt, hstep⟩
+    refine ⟨hnbs, l, c, hlt, ?_⟩
+    let tr := htTree J l
+    let lf := htLeaf J l
+    let mHon := honestTargetMsg Pi (P uStar) (forsLeafHashesOf Pi (P uStar) (uc uStar).forsSk) (uc uStar) 3 J l
+    have hdc1 : 1 ≤ cutPointOf Pi mHon c :=
+      Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.zero_le _) hlt)
+    have hcut_eq := hybridChain_g3_cut_is_pre_target
+      (Pi.wotsStep (P uStar) l.val tr lf c.val)
+      (cutPointOf Pi mHon c) hdc1 (cutPointOf_le4 Pi mHon c)
+      ((uc uStar).wotsSk l tr lf c) ((uc uStar).z1 l tr lf c)
+      ((uc uStar).z2 l tr lf c) ((uc uStar).z3 l tr lf c)
+    rw [← hcut_eq]; exact hstep
+
+/-- **Unconditional Non-Vacuity of `GameSmPreWin`:** An honest `G_3` signature NEVER triggers
+`GameSmPreWin` (directly refuting vacuity of the `SM-PRE` term in the master theorem!). -/
+theorem gameSmPreWin_honest_false {U : Nat} {N Seed Msg Opt Rand : Type}
+    (Pi : SlincsPrim N Seed Msg Opt Rand) (P : Fin U → Seed) (uc : Fin U → UserCoins N)
+    (BadSeed : (Fin U → Seed) → Prop) (uStar : Fin U) (rand : Rand) (mStar : Msg) :
+    ¬ GameSmPreWin Pi P uc BadSeed uStar mStar (signHybrid Pi (P uStar) (uc uStar) 3 rand mStar) := by
+  have hrand : (signHybrid Pi (P uStar) (uc uStar) 3 rand mStar).rand = rand := by
+    unfold signHybrid; cases Pi.hMsg (P uStar) rand mStar; rfl
+  have hfm := honest_forgedLayerMsg_eq Pi (P uStar) (uc uStar) 3 rand mStar
+  unfold GameSmPreWin
+  rw [hrand]
+  cases hm : Pi.hMsg (P uStar) rand mStar with
+  | mk J fidx =>
+    dsimp only
+    rintro ⟨_, l, c, hlt, _⟩
+    have hfl : forgedLayerMsg Pi (P uStar) J fidx (signHybrid Pi (P uStar) (uc uStar) 3 rand mStar) l =
+        honestTargetMsg Pi (P uStar) (forsLeafHashesOf Pi (P uStar) (uc uStar).forsSk) (uc uStar) 3 J l := by
+      have := hfm; rw [hm] at this; exact this l
+    rw [hfl] at hlt
+    exact Nat.lt_irrefl _ hlt
 
 /-! ## Section 5: Finite-Probability-Space End-to-End `MU-SUF-CMA` Master Theorem & Byte Bridge -/
 
@@ -2925,7 +3141,7 @@ theorem slincs128_end_to_end_mu_suf_cma {U : Nat} {N Seed Msg Opt Rand : Type} [
         GameSmTcrWin Pi tp A BadSeed := by
       intro tp ⟨hnbs, hw⟩
       by_cases hbc : MuBadColAt Pi tp.P tp.uc 0 (execG2t Pi tp.P tp.uc tp.randR 0 A)
-      · exact Or.inr ⟨hnbs, hbc⟩
+      · exact Or.inr (B_tcr_sound Pi tp A BadSeed hnbs hbc)
       · exact Or.inl ⟨hnbs, hw, hbc⟩
     exact Nat.le_trans (countProp_mono xs _ _ hsub) (countProp_or_le xs _ _)
   have hud1 : countProp xs (fun tp => ¬ BadSeed tp.P ∧
@@ -3180,7 +3396,7 @@ theorem slincs128_byte_level_mu_suf_cma {U : Nat} {N Seed Msg Opt Rand : Type} [
 
 end SlincsV2EndToEnd
 
--- Axiom hygiene audit on all 46 headline end-to-end theorems (0 sorry, 0 custom axioms, 0 native_decide!)
+-- Axiom hygiene audit on all 52 headline end-to-end theorems (0 sorry, 0 custom axioms, 0 native_decide!)
 #print axioms SlincsV2EndToEnd.quadFold16_diff_eq_hasCol
 #print axioms SlincsV2EndToEnd.quadFold64_diff_eq_hasCol
 #print axioms SlincsV2EndToEnd.triFold18_diff_eq_hasCol
@@ -3202,16 +3418,21 @@ end SlincsV2EndToEnd
 #print axioms SlincsV2EndToEnd.badCol_hop1_real
 #print axioms SlincsV2EndToEnd.badCol_hop2_real
 #print axioms SlincsV2EndToEnd.badCol_hop3_real
+#print axioms SlincsV2EndToEnd.htLayer_extract_g3
 #print axioms SlincsV2EndToEnd.concrete_g3_pointwise_exhaustion
 #print axioms SlincsV2EndToEnd.honest_sig_not_badCol
 #print axioms SlincsV2EndToEnd.honest_sig_not_opreWin
 #print axioms SlincsV2EndToEnd.honest_sig_not_itsrWin
+#print axioms SlincsV2EndToEnd.honest_sig_not_preWin
 #print axioms SlincsV2EndToEnd.runOracle_g0_lazy_eq_full
 #print axioms SlincsV2EndToEnd.B_prfS_real_iff_G0
 #print axioms SlincsV2EndToEnd.B_prfS_ideal_iff_G1
 #print axioms SlincsV2EndToEnd.B_prfMsg_queries_eq
 #print axioms SlincsV2EndToEnd.B_prfMsg_real_iff_G1
 #print axioms SlincsV2EndToEnd.B_prfMsg_ideal_iff_G2
+#print axioms SlincsV2EndToEnd.B_tcr_phase1_root_eq
+#print axioms SlincsV2EndToEnd.B_tcr_phase2_eq_G2
+#print axioms SlincsV2EndToEnd.B_tcr_sound
 #print axioms SlincsV2EndToEnd.B_ud1_real_iff_G20
 #print axioms SlincsV2EndToEnd.B_ud1_ideal_iff_G21
 #print axioms SlincsV2EndToEnd.B_ud2_real_iff_G21
@@ -3223,6 +3444,7 @@ end SlincsV2EndToEnd
 #print axioms SlincsV2EndToEnd.B_opre_openings_eq
 #print axioms SlincsV2EndToEnd.B_opre_sound
 #print axioms SlincsV2EndToEnd.B_pre_sound
+#print axioms SlincsV2EndToEnd.gameSmPreWin_honest_false
 #print axioms SlincsV2EndToEnd.mu_g3_pointwise_exhaustion
 #print axioms SlincsV2EndToEnd.slincs128_end_to_end_mu_suf_cma
 #print axioms SlincsV2EndToEnd.byte_forgery_implies_spec_forgery

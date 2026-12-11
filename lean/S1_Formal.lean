@@ -427,3 +427,29 @@ theorem s1_exact_architecture :
   decide
 
 end SlincsV2S1
+
+-- Kernel axiom hygiene audit on all 24 public theorems (0 sorry, 0 native_decide, 0 custom axioms!)
+#print axioms SlincsV2S1.listSum_lt_of_le_and_lt
+#print axioms SlincsV2S1.list_eq_of_getElem_eq
+#print axioms SlincsV2S1.wots_mt_antichain
+#print axioms SlincsV2S1.choose_mono_left
+#print axioms SlincsV2S1.cnsRankDesc_lt_choose
+#print axioms SlincsV2S1.cnsRankDesc_injective
+#print axioms SlincsV2S1.s1_slice_capacities
+#print axioms SlincsV2S1.word64_slice_capacities
+#print axioms SlincsV2S1.byte_slice_capacities
+#print axioms SlincsV2S1.all_payloads_lt_2_54
+#print axioms SlincsV2S1.all_12_domains_range
+#print axioms SlincsV2S1.tForsPrf_injective
+#print axioms SlincsV2S1.tForsLeaf_injective
+#print axioms SlincsV2S1.tForsNode_injective
+#print axioms SlincsV2S1.tForsQuad_injective
+#print axioms SlincsV2S1.tWotsPrf_injective
+#print axioms SlincsV2S1.tWotsCh_injective
+#print axioms SlincsV2S1.tWotsQuad_injective
+#print axioms SlincsV2S1.tHtNode_injective
+#print axioms SlincsV2S1.addr_disjoint_by_domain
+#print axioms SlincsV2S1.structured_disjoint_from_raw_chunk
+#print axioms SlincsV2S1.topHeapSlot_range
+#print axioms SlincsV2S1.topHeapSlot_injective
+#print axioms SlincsV2S1.s1_exact_architecture
