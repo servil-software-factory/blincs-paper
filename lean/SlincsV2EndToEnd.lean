@@ -11,7 +11,8 @@
        `logOracle`) receiving all U verifying keys upfront.
     4. Pointwise reduction wrappers (`B_prfS`, `B_prfMsg` with cached random function on
        `(u, opt_rand, M)`, 2-phase blind `B_tcr`, `B_ud 1..3`, `B_itsr`, `B_opre`, and
-       preimage-oblivious `B_pre`) with exact query-budget bounds and game-hop identities.
+       preimage-oblivious `B_pre` with static `none`-masked `dc ≥ 1` start coins) with
+       exact query/opening-log bounds on `B_prfMsg`, `B_itsr`, `B_opre` and game-hop identities.
     5. Finite-sum `MU-SUF-CMA` event-decomposition master theorem, 4 unconditional
        non-vacuity regressions, and concrete 48 B VK / 6,656 B Sig byte-level soundness.
   Distributional game-hop equivalence and asymptotic runtime bounds are proved in prose
@@ -1749,7 +1750,7 @@ theorem concrete_g3_pointwise_exhaustion {N Seed Msg Opt Rand : Type} [Decidable
       obtain ⟨i, hno⟩ := hex
       exact ⟨i, hno, (hfors_leaf_auth i).1.symm⟩
 
-/-! ### 3 Unconditional Non-Vacuity Regressions (ZERO Injectivity Hypothesis!) & `BadCol` Hop Equivalences -/
+/-! ### 4 Unconditional Non-Vacuity Regressions (ZERO Injectivity Hypothesis!) & `BadCol` Hop Equivalences -/
 
 private theorem quadGroupHasCol_refl_false {N : Type}
     (H : Nat → Nat → N → N → N → N → N) (lv : Nat) :
@@ -3040,10 +3041,12 @@ theorem B_opre_sound {U : Nat} {N Seed Msg Opt Rand : Type}
 
 /-- **(9) Preimage-Oblivious Constructive Wrapper `B_pre` -> Standalone `SM-PRE`:**
 `B_pre_exec` takes ONLY public challenge images `yPre : Fin U → Fin 3 → Nat → Nat → Fin 64 → Nat → N`
-(indexing step `s ∈ {0,1,2,3}` with image `Pi.wotsStep (P u) l tr lf c s uPre` for `dc = s + 1`),
-FORS secrets `forsSk`, and `dc = 0` start coins `wotsSk0` (`z1, z2, z3` and all `dc ≥ 1` hidden
-preimage coins are not parameters of `B_pre_exec`). -/
+and a static option table `w0Zero : Fin U → Fin 3 → Nat → Nat → Fin 64 → Option N` that is `none`
+on EVERY chain whose honest `G_3` cut-point satisfies `dc ≥ 1` (including `dc = 1`!). Thus NO hidden
+`dc ≥ 1` preimage coin (`w0` at `dc=1`, `z1` at `dc=2`, `z2` at `dc=3`, `z3` at `dc=4`) is ever
+passed into `B_pre_exec`. -/
 abbrev SmPreChalTable (U : Nat) (N : Type) := Fin U → Fin 3 → Nat → Nat → Fin 64 → Nat → N
+abbrev SmPreW0ZeroTable (U : Nat) (N : Type) := Fin U → Fin 3 → Nat → Nat → Fin 64 → Option N
 
 def realSmPreChal {U : Nat} {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt Rand)
     (P : Fin U → Seed) (uc : Fin U → UserCoins N) : SmPreChalTable U N :=
@@ -3055,132 +3058,152 @@ def realSmPreChal {U : Nat} {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed
       | _ => (uc u).z3 l tr lf c
     Pi.wotsStep (P u) l.val tr lf c.val s uPre
 
+def honestLayerMsgG3 {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt Rand)
+    (P : Seed) (uc : UserCoins N) (l : Fin 3) (tr lf : Nat) : N :=
+  let flv := forsLeafHashesOf Pi P uc.forsSk
+  match l with
+  | ⟨0, _⟩ => buildForsPkFromLeaves Pi P flv (tr * 256 + lf)
+  | ⟨1, _⟩ => buildHtRoot0 Pi P flv uc 3 (tr * 256 + lf)
+  | ⟨2, _⟩ => buildHtRoot1 Pi P flv uc 3 lf
+
+/-- Static `dc = 0`-only start-coin table: returns `none` on EVERY chain with honest `dc ≥ 1`. -/
+def realSmPreW0Zero {U : Nat} {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt Rand)
+    (P : Fin U → Seed) (uc : Fin U → UserCoins N) : SmPreW0ZeroTable U N :=
+  fun u l tr lf c =>
+    if cutPointOf Pi (honestLayerMsgG3 Pi (P u) (uc u) l tr lf) c = 0
+    then some ((uc u).wotsSk l tr lf c)
+    else none
+
 def preCutVal {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt Rand)
     (yPreU : Fin 3 → Nat → Nat → Fin 64 → Nat → N)
-    (wotsSk0 : Fin 3 → Nat → Nat → Fin 64 → N)
+    (w0ZeroU : Fin 3 → Nat → Nat → Fin 64 → Option N)
     (l : Fin 3) (tr lf : Nat) (msg : N) (c : Fin 64) : N :=
   let dc := cutPointOf Pi msg c
-  if dc = 0 then wotsSk0 l tr lf c else yPreU l tr lf c (dc - 1)
+  if dc = 0 then (w0ZeroU l tr lf c).getD Pi.defNode else yPreU l tr lf c (dc - 1)
 
 def preWotsPk {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt Rand) (P : Seed)
     (yPreU : Fin 3 → Nat → Nat → Fin 64 → Nat → N)
-    (wotsSk0 : Fin 3 → Nat → Nat → Fin 64 → N)
+    (w0ZeroU : Fin 3 → Nat → Nat → Fin 64 → Option N)
     (l : Fin 3) (tr lf : Nat) (msg : N) : N :=
   quadFold64 (Pi.wotsQuad P l.val tr lf) Pi.defNode
     (List.ofFn fun c : Fin 64 =>
       let dc := cutPointOf Pi msg c
       chainIter (Pi.wotsStep P l.val tr lf c.val) dc (4 - dc)
-        (preCutVal Pi yPreU wotsSk0 l tr lf msg c))
+        (preCutVal Pi yPreU w0ZeroU l tr lf msg c))
 
 def preHtRoot0 {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt Rand) (P : Seed)
     (flv : Nat → Fin 16 → Nat → N) (yPreU : Fin 3 → Nat → Nat → Fin 64 → Nat → N)
-    (wotsSk0 : Fin 3 → Nat → Nat → Fin 64 → N) (tr0 : Nat) : N :=
+    (w0ZeroU : Fin 3 → Nat → Nat → Fin 64 → Option N) (tr0 : Nat) : N :=
   merkleBuild (Pi.htNode P 0 tr0)
-    (fun lf => preWotsPk Pi P yPreU wotsSk0 ⟨0, by decide⟩ tr0 lf
+    (fun lf => preWotsPk Pi P yPreU w0ZeroU ⟨0, by decide⟩ tr0 lf
       (buildForsPkFromLeaves Pi P flv (tr0 * 256 + lf))) 8 0
 
 def preHtRoot1 {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt Rand) (P : Seed)
     (flv : Nat → Fin 16 → Nat → N) (yPreU : Fin 3 → Nat → Nat → Fin 64 → Nat → N)
-    (wotsSk0 : Fin 3 → Nat → Nat → Fin 64 → N) (tr1 : Nat) : N :=
+    (w0ZeroU : Fin 3 → Nat → Nat → Fin 64 → Option N) (tr1 : Nat) : N :=
   merkleBuild (Pi.htNode P 1 tr1)
-    (fun lf => preWotsPk Pi P yPreU wotsSk0 ⟨1, by decide⟩ tr1 lf
-      (preHtRoot0 Pi P flv yPreU wotsSk0 (tr1 * 256 + lf))) 8 0
+    (fun lf => preWotsPk Pi P yPreU w0ZeroU ⟨1, by decide⟩ tr1 lf
+      (preHtRoot0 Pi P flv yPreU w0ZeroU (tr1 * 256 + lf))) 8 0
 
 def preHtRoot2 {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt Rand) (P : Seed)
     (flv : Nat → Fin 16 → Nat → N) (yPreU : Fin 3 → Nat → Nat → Fin 64 → Nat → N)
-    (wotsSk0 : Fin 3 → Nat → Nat → Fin 64 → N) : N :=
+    (w0ZeroU : Fin 3 → Nat → Nat → Fin 64 → Option N) : N :=
   merkleBuild (Pi.htNode P 2 0)
-    (fun lf => preWotsPk Pi P yPreU wotsSk0 ⟨2, by decide⟩ 0 lf
-      (preHtRoot1 Pi P flv yPreU wotsSk0 lf)) 14 0
+    (fun lf => preWotsPk Pi P yPreU w0ZeroU ⟨2, by decide⟩ 0 lf
+      (preHtRoot1 Pi P flv yPreU w0ZeroU lf)) 14 0
 
 def B_pre_exec {U : Nat} {N Seed Msg Opt Rand : Type} (Pi : SlincsPrim N Seed Msg Opt Rand)
     (P : Fin U → Seed) (forsSk : Fin U → Nat → Fin 16 → Nat → N)
-    (yPre : SmPreChalTable U N) (wotsSk0 : Fin U → Fin 3 → Nat → Nat → Fin 64 → N)
+    (yPre : SmPreChalTable U N) (w0Zero : SmPreW0ZeroTable U N)
     (randR : Nat → Fin U × Msg → Rand) (A : MuAdv U N Seed Msg Rand) :=
   let flv : Fin U → Nat → Fin 16 → Nat → N := fun u => forsLeafHashesOf Pi (P u) (forsSk u)
-  let vk : Fin U → Seed × N := fun u => (P u, preHtRoot2 Pi (P u) (flv u) (yPre u) (wotsSk0 u))
+  let vk : Fin U → Seed × N := fun u => (P u, preHtRoot2 Pi (P u) (flv u) (yPre u) (w0Zero u))
   let targetMsg : Fin U → Nat → Fin 3 → N := fun u J l =>
     match l with
     | ⟨0, _⟩ => buildForsPkFromLeaves Pi (P u) (flv u) J
-    | ⟨1, _⟩ => preHtRoot0 Pi (P u) (flv u) (yPre u) (wotsSk0 u) (htTree J ⟨0, by decide⟩)
-    | ⟨2, _⟩ => preHtRoot1 Pi (P u) (flv u) (yPre u) (wotsSk0 u) (htTree J ⟨1, by decide⟩)
+    | ⟨1, _⟩ => preHtRoot0 Pi (P u) (flv u) (yPre u) (w0Zero u) (htTree J ⟨0, by decide⟩)
+    | ⟨2, _⟩ => preHtRoot1 Pi (P u) (flv u) (yPre u) (w0Zero u) (htTree J ⟨1, by decide⟩)
   let signPre : Fin U → Rand → Msg → Sig128 N Rand := fun u r m =>
     let (J, fidx) := Pi.hMsg (P u) r m
     { rand     := r
       forsSk   := fun i => forsSk u J i (fidx i)
       forsAuth := fun i => buildForsAuthFromLeaves Pi (P u) (flv u) J i (fidx i)
-      wotsSig  := fun l c => preCutVal Pi (yPre u) (wotsSk0 u) l (htTree J l) (htLeaf J l) (targetMsg u J l) c
+      wotsSig  := fun l c => preCutVal Pi (yPre u) (w0Zero u) l (htTree J l) (htLeaf J l) (targetMsg u J l) c
       htAuth   := fun l =>
         match l with
         | ⟨0, _⟩ => merkleAuth (Pi.htNode (P u) 0 (htTree J ⟨0, by decide⟩))
-                      (fun lf => preWotsPk Pi (P u) (yPre u) (wotsSk0 u) ⟨0, by decide⟩ (htTree J ⟨0, by decide⟩) lf
+                      (fun lf => preWotsPk Pi (P u) (yPre u) (w0Zero u) ⟨0, by decide⟩ (htTree J ⟨0, by decide⟩) lf
                         (buildForsPkFromLeaves Pi (P u) (flv u) (htTree J ⟨0, by decide⟩ * 256 + lf))) 8 (htLeaf J ⟨0, by decide⟩)
         | ⟨1, _⟩ => merkleAuth (Pi.htNode (P u) 1 (htTree J ⟨1, by decide⟩))
-                      (fun lf => preWotsPk Pi (P u) (yPre u) (wotsSk0 u) ⟨1, by decide⟩ (htTree J ⟨1, by decide⟩) lf
-                        (preHtRoot0 Pi (P u) (flv u) (yPre u) (wotsSk0 u) (htTree J ⟨1, by decide⟩ * 256 + lf))) 8 (htLeaf J ⟨1, by decide⟩)
+                      (fun lf => preWotsPk Pi (P u) (yPre u) (w0Zero u) ⟨1, by decide⟩ (htTree J ⟨1, by decide⟩) lf
+                        (preHtRoot0 Pi (P u) (flv u) (yPre u) (w0Zero u) (htTree J ⟨1, by decide⟩ * 256 + lf))) 8 (htLeaf J ⟨1, by decide⟩)
         | ⟨2, _⟩ => merkleAuth (Pi.htNode (P u) 2 0)
-                      (fun lf => preWotsPk Pi (P u) (yPre u) (wotsSk0 u) ⟨2, by decide⟩ 0 lf
-                        (preHtRoot1 Pi (P u) (flv u) (yPre u) (wotsSk0 u) lf)) 14 (htLeaf J ⟨2, by decide⟩) }
+                      (fun lf => preWotsPk Pi (P u) (yPre u) (w0Zero u) ⟨2, by decide⟩ 0 lf
+                        (preHtRoot1 Pi (P u) (flv u) (yPre u) (w0Zero u) lf)) 14 (htLeaf J ⟨2, by decide⟩) }
   runOracle (logOracle fun s (qm : Fin U × Msg) => signPre qm.1 (randR s qm) qm.2) (0, []) (A vk)
 
 /-- Exact equivalence of `B_pre_exec` with `execG2t ... 3` (`G_3`), using only `realSmPreChal`
-(zero access to `z1, z2, z3` or any `dc ≥ 1` preimage coin inside `B_pre_exec`). -/
+and the static `dc = 0`-only option table `realSmPreW0Zero` (every `dc ≥ 1` preimage coin is `none`). -/
 theorem B_pre_exec_eq_G3 {U : Nat} {N Seed Msg Opt Rand : Type}
     (Pi : SlincsPrim N Seed Msg Opt Rand) (P : Fin U → Seed) (uc : Fin U → UserCoins N)
     (randR : Nat → Fin U × Msg → Rand) (A : MuAdv U N Seed Msg Rand) :
-    B_pre_exec Pi P (fun u => (uc u).forsSk) (realSmPreChal Pi P uc) (fun u => (uc u).wotsSk) randR A =
+    B_pre_exec Pi P (fun u => (uc u).forsSk) (realSmPreChal Pi P uc) (realSmPreW0Zero Pi P uc) randR A =
     execG2t Pi P uc randR 3 A := by
-  have hcut : ∀ u l tr lf msg c,
-      preCutVal Pi (realSmPreChal Pi P uc u) (uc u).wotsSk l tr lf msg c =
-      hybridWotsCut Pi (P u) (uc u) 3 l tr lf msg c := by
-    intro u l tr lf msg c
-    have hle4 : cutPointOf Pi msg c ≤ 4 := cutPointOf_le4 Pi msg c
-    unfold preCutVal realSmPreChal hybridWotsCut
-    by_cases h0 : cutPointOf Pi msg c = 0
+  have hcut : ∀ u l tr lf c,
+      preCutVal Pi (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u) l tr lf
+        (honestLayerMsgG3 Pi (P u) (uc u) l tr lf) c =
+      hybridWotsCut Pi (P u) (uc u) 3 l tr lf (honestLayerMsgG3 Pi (P u) (uc u) l tr lf) c := by
+    intro u l tr lf c
+    unfold preCutVal realSmPreChal realSmPreW0Zero hybridWotsCut
+    dsimp only []
+    have hle4 : cutPointOf Pi (honestLayerMsgG3 Pi (P u) (uc u) l tr lf) c ≤ 4 :=
+      cutPointOf_le4 Pi (honestLayerMsgG3 Pi (P u) (uc u) l tr lf) c
+    generalize hdc : cutPointOf Pi (honestLayerMsgG3 Pi (P u) (uc u) l tr lf) c = dc at hle4 ⊢
+    by_cases h0 : dc = 0
     · simp [h0, hybridChainVal, chainIter]
-    · have h1 : 1 ≤ cutPointOf Pi msg c := by omega
+    · have h1 : 1 ≤ dc := by omega
       simp only [h0, ↓reduceIte]
       have hspec := hybridChain_g3_cut_is_pre_target (Pi.wotsStep (P u) l.val tr lf c.val)
-        (cutPointOf Pi msg c) h1 hle4
+        dc h1 hle4
         ((uc u).wotsSk l tr lf c) ((uc u).z1 l tr lf c) ((uc u).z2 l tr lf c) ((uc u).z3 l tr lf c)
       rw [hspec]
-      have hcases : cutPointOf Pi msg c = 1 ∨ cutPointOf Pi msg c = 2 ∨
-                    cutPointOf Pi msg c = 3 ∨ cutPointOf Pi msg c = 4 := by omega
+      have hcases : dc = 1 ∨ dc = 2 ∨ dc = 3 ∨ dc = 4 := by omega
       rcases hcases with h | h | h | h <;> simp [h, g3PreCoin]
-  have hwpk : ∀ u l tr lf msg,
-      preWotsPk Pi (P u) (realSmPreChal Pi P uc u) (uc u).wotsSk l tr lf msg =
-      hybridWotsPk Pi (P u) (uc u) 3 l tr lf msg := by
-    intro u l tr lf msg
+  have hwpk : ∀ u l tr lf,
+      preWotsPk Pi (P u) (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u) l tr lf
+        (honestLayerMsgG3 Pi (P u) (uc u) l tr lf) =
+      hybridWotsPk Pi (P u) (uc u) 3 l tr lf (honestLayerMsgG3 Pi (P u) (uc u) l tr lf) := by
+    intro u l tr lf
     unfold preWotsPk hybridWotsPk hybridWotsEnd
     apply congrArg (quadFold64 (Pi.wotsQuad (P u) l.val tr lf) Pi.defNode)
     apply congrArg List.ofFn; funext c
     rw [hcut]
-    have hle4 : cutPointOf Pi msg c ≤ 4 := cutPointOf_le4 Pi msg c
+    have hle4 := cutPointOf_le4 Pi (honestLayerMsgG3 Pi (P u) (uc u) l tr lf) c
     unfold hybridWotsCut
     exact hybridChain_complete_eq_pk (Pi.wotsStep (P u) l.val tr lf c.val) 3
-      (cutPointOf Pi msg c) hle4 _ _ _ _
+      (cutPointOf Pi (honestLayerMsgG3 Pi (P u) (uc u) l tr lf) c) hle4 _ _ _ _
   have hr0 : ∀ u tr0,
-      preHtRoot0 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (uc u).wotsSk tr0 =
+      preHtRoot0 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u) tr0 =
       buildHtRoot0 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (uc u) 3 tr0 := by
     intro u tr0; unfold preHtRoot0 buildHtRoot0
     apply congrFun (congrFun (congrArg (merkleBuild (Pi.htNode (P u) 0 tr0)) ?_) 8) 0
-    funext lf; exact hwpk u ⟨0, by decide⟩ tr0 lf _
+    funext lf; exact hwpk u ⟨0, by decide⟩ tr0 lf
   have hr1 : ∀ u tr1,
-      preHtRoot1 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (uc u).wotsSk tr1 =
+      preHtRoot1 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u) tr1 =
       buildHtRoot1 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (uc u) 3 tr1 := by
     intro u tr1; unfold preHtRoot1 buildHtRoot1
     apply congrFun (congrFun (congrArg (merkleBuild (Pi.htNode (P u) 1 tr1)) ?_) 8) 0
-    funext lf; rw [hr0]; exact hwpk u ⟨1, by decide⟩ tr1 lf _
+    funext lf; rw [hr0]; exact hwpk u ⟨1, by decide⟩ tr1 lf
   have hr2 : ∀ u,
-      preHtRoot2 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (uc u).wotsSk =
+      preHtRoot2 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u) =
       buildHtRoot2 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (uc u) 3 := by
     intro u; unfold preHtRoot2 buildHtRoot2
     apply congrFun (congrFun (congrArg (merkleBuild (Pi.htNode (P u) 2 0)) ?_) 14) 0
-    funext lf; rw [hr1]; exact hwpk u ⟨2, by decide⟩ 0 lf _
+    funext lf; rw [hr1]; exact hwpk u ⟨2, by decide⟩ 0 lf
   unfold B_pre_exec execG2t
   dsimp only
   have hvk : (fun u => (P u, preHtRoot2 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk)
-      (realSmPreChal Pi P uc u) (uc u).wotsSk)) = vkHybrid Pi P uc 3 := by
+      (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u))) = vkHybrid Pi P uc 3 := by
     funext u; unfold vkHybrid; exact Prod.ext rfl (hr2 u)
   rw [hvk]
   apply runOracle_congr; intro ⟨s, tr⟩ ⟨u, m⟩; simp only [logOracle]
@@ -3190,45 +3213,58 @@ theorem B_pre_exec_eq_G3 {U : Nat} {N Seed Msg Opt Rand : Type}
           forsSk   := fun i => (uc u).forsSk J i (fidx i)
           forsAuth := fun i => buildForsAuthFromLeaves Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) J i (fidx i)
           wotsSig  := fun l c =>
-            preCutVal Pi (realSmPreChal Pi P uc u) (uc u).wotsSk l (htTree J l) (htLeaf J l)
+            preCutVal Pi (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u) l (htTree J l) (htLeaf J l)
               (match l with
                | ⟨0, _⟩ => buildForsPkFromLeaves Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) J
-               | ⟨1, _⟩ => preHtRoot0 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (uc u).wotsSk (htTree J ⟨0, by decide⟩)
-               | ⟨2, _⟩ => preHtRoot1 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (uc u).wotsSk (htTree J ⟨1, by decide⟩)) c
+               | ⟨1, _⟩ => preHtRoot0 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u) (htTree J ⟨0, by decide⟩)
+               | ⟨2, _⟩ => preHtRoot1 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u) (htTree J ⟨1, by decide⟩)) c
           htAuth   := fun l =>
             match l with
             | ⟨0, _⟩ => merkleAuth (Pi.htNode (P u) 0 (htTree J ⟨0, by decide⟩))
-                          (fun lf => preWotsPk Pi (P u) (realSmPreChal Pi P uc u) (uc u).wotsSk ⟨0, by decide⟩ (htTree J ⟨0, by decide⟩) lf
+                          (fun lf => preWotsPk Pi (P u) (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u) ⟨0, by decide⟩ (htTree J ⟨0, by decide⟩) lf
                             (buildForsPkFromLeaves Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (htTree J ⟨0, by decide⟩ * 256 + lf))) 8 (htLeaf J ⟨0, by decide⟩)
             | ⟨1, _⟩ => merkleAuth (Pi.htNode (P u) 1 (htTree J ⟨1, by decide⟩))
-                          (fun lf => preWotsPk Pi (P u) (realSmPreChal Pi P uc u) (uc u).wotsSk ⟨1, by decide⟩ (htTree J ⟨1, by decide⟩) lf
-                            (preHtRoot0 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (uc u).wotsSk (htTree J ⟨1, by decide⟩ * 256 + lf))) 8 (htLeaf J ⟨1, by decide⟩)
+                          (fun lf => preWotsPk Pi (P u) (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u) ⟨1, by decide⟩ (htTree J ⟨1, by decide⟩) lf
+                            (preHtRoot0 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u) (htTree J ⟨1, by decide⟩ * 256 + lf))) 8 (htLeaf J ⟨1, by decide⟩)
             | ⟨2, _⟩ => merkleAuth (Pi.htNode (P u) 2 0)
-                          (fun lf => preWotsPk Pi (P u) (realSmPreChal Pi P uc u) (uc u).wotsSk ⟨2, by decide⟩ 0 lf
-                            (preHtRoot1 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (uc u).wotsSk lf)) 14 (htLeaf J ⟨2, by decide⟩) } : Sig128 N Rand)) =
+                          (fun lf => preWotsPk Pi (P u) (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u) ⟨2, by decide⟩ 0 lf
+                            (preHtRoot1 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (realSmPreChal Pi P uc u) (realSmPreW0Zero Pi P uc u) lf)) 14 (htLeaf J ⟨2, by decide⟩) } : Sig128 N Rand)) =
       signHybrid Pi (P u) (uc u) 3 (randR s (u, m)) m := by
     unfold signHybrid
     cases hm : Pi.hMsg (P u) (randR s (u, m)) m with
     | mk J fidx =>
       dsimp only; rw [Sig128.mk.injEq]
       refine ⟨rfl, rfl, rfl, ?_, ?_⟩
-      · funext l c; rw [hcut]
+      · funext l c
         rcases l with ⟨lv, hlv⟩
         have hlcases : lv = 0 ∨ lv = 1 ∨ lv = 2 := by omega
         rcases hlcases with rfl | rfl | rfl
-        · rfl
-        · simp [honestTargetMsg, hr0]
-        · simp [honestTargetMsg, hr1]
+        · have hdiv : (J >>> 8) * 256 + J % 256 = J := by simp [Nat.shiftRight_eq_div_pow]; omega
+          have hmeq : buildForsPkFromLeaves Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) J =
+                      honestLayerMsgG3 Pi (P u) (uc u) ⟨0, by decide⟩ (htTree J ⟨0, by decide⟩) (htLeaf J ⟨0, by decide⟩) := by
+            simp only [honestLayerMsgG3, htTree, htLeaf, hdiv]
+          dsimp only; rw [hmeq, hcut, ← hmeq]; rfl
+        · have hdiv : (J >>> 16) * 256 + (J >>> 8) % 256 = J >>> 8 := by simp [Nat.shiftRight_eq_div_pow]; omega
+          dsimp only; rw [hr0]
+          have hmeq : buildHtRoot0 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (uc u) 3 (htTree J ⟨0, by decide⟩) =
+                      honestLayerMsgG3 Pi (P u) (uc u) ⟨1, by decide⟩ (htTree J ⟨1, by decide⟩) (htLeaf J ⟨1, by decide⟩) := by
+            simp only [honestLayerMsgG3, htTree, htLeaf, hdiv]
+          rw [hmeq, hcut, ← hmeq]; rfl
+        · dsimp only; rw [hr1]
+          have hmeq : buildHtRoot1 Pi (P u) (forsLeafHashesOf Pi (P u) (uc u).forsSk) (uc u) 3 (htTree J ⟨1, by decide⟩) =
+                      honestLayerMsgG3 Pi (P u) (uc u) ⟨2, by decide⟩ (htTree J ⟨2, by decide⟩) (htLeaf J ⟨2, by decide⟩) := by
+            simp only [honestLayerMsgG3, htTree, htLeaf]
+          rw [hmeq, hcut, ← hmeq]; rfl
       · funext l; unfold buildHtAuth
         rcases l with ⟨lv, hlv⟩
         have hlcases : lv = 0 ∨ lv = 1 ∨ lv = 2 := by omega
         rcases hlcases with rfl | rfl | rfl
         · apply congrFun (congrFun (congrArg (merkleAuth (Pi.htNode (P u) 0 (htTree J ⟨0, by decide⟩))) ?_) 8) _
-          funext lf; exact hwpk u ⟨0, by decide⟩ _ lf _
+          funext lf; exact hwpk u ⟨0, by decide⟩ _ lf
         · apply congrFun (congrFun (congrArg (merkleAuth (Pi.htNode (P u) 1 (htTree J ⟨1, by decide⟩))) ?_) 8) _
-          funext lf; rw [hr0]; exact hwpk u ⟨1, by decide⟩ _ lf _
+          funext lf; rw [hr0]; exact hwpk u ⟨1, by decide⟩ _ lf
         · apply congrFun (congrFun (congrArg (merkleAuth (Pi.htNode (P u) 2 0)) ?_) 14) _
-          funext lf; rw [hr1]; exact hwpk u ⟨2, by decide⟩ 0 lf _
+          funext lf; rw [hr1]; exact hwpk u ⟨2, by decide⟩ 0 lf
   exact congrArg (fun x => ((s + 1, ((u, m), x) :: tr), x)) hsig
 
 /-- Standalone `SM-PRE` win predicate evaluated on `B_pre_exec`'s output: extracts `forgedWotsPre`
@@ -3256,7 +3292,7 @@ theorem B_pre_sound {U : Nat} {N Seed Msg Opt Rand : Type}
     (Pi : SlincsPrim N Seed Msg Opt Rand) (P : Fin U → Seed) (uc : Fin U → UserCoins N)
     (randR : Nat → Fin U × Msg → Rand) (BadSeed : (Fin U → Seed) → Prop) (A : MuAdv U N Seed Msg Rand) :
     let exec := execG2t Pi P uc randR 3 A
-    let res  := B_pre_exec Pi P (fun u => (uc u).forsSk) (realSmPreChal Pi P uc) (fun u => (uc u).wotsSk) randR A
+    let res  := B_pre_exec Pi P (fun u => (uc u).forsSk) (realSmPreChal Pi P uc) (realSmPreW0Zero Pi P uc) randR A
     ¬ BadSeed P →
     ConcretePreWin Pi (P exec.2.1) (uc exec.2.1) exec.2.2.1 exec.2.2.2 →
     GameSmPreWin Pi P uc BadSeed res.2.1 res.2.2.1 res.2.2.2 := by
@@ -3396,7 +3432,7 @@ theorem slincs128_end_to_end_mu_suf_cma {U : Nat} {N Seed Msg Opt Rand : Type} [
                (fun tp => B_ud3 Pi A BadSeed tp (idealUd3Chal tp)) +
     countProp xs (fun tp =>
       let res := B_pre_exec Pi tp.P (fun u => (tp.uc u).forsSk) (realSmPreChal Pi tp.P tp.uc)
-                   (fun u => (tp.uc u).wotsSk) (idealPrfMsgOracle tp) A
+                   (realSmPreW0Zero Pi tp.P tp.uc) (idealPrfMsgOracle tp) A
       GameSmPreWin Pi tp.P tp.uc BadSeed res.2.1 res.2.2.1 res.2.2.2) +
     countProp xs (fun tp =>
       let yF := fun u => forsLeafHashesOf Pi (tp.P u) (tp.uc u).forsSk
@@ -3496,7 +3532,7 @@ theorem slincs128_end_to_end_mu_suf_cma {U : Nat} {N Seed Msg Opt Rand : Type} [
         ¬ MuBadColAt Pi tp.P tp.uc 3 (execG2t Pi tp.P tp.uc (idealPrfMsgOracle tp) 3 A)) ≤
       countProp xs (fun tp =>
         let res := B_pre_exec Pi tp.P (fun u => (tp.uc u).forsSk) (realSmPreChal Pi tp.P tp.uc)
-                     (fun u => (tp.uc u).wotsSk) (idealPrfMsgOracle tp) A
+                     (realSmPreW0Zero Pi tp.P tp.uc) (idealPrfMsgOracle tp) A
         GameSmPreWin Pi tp.P tp.uc BadSeed res.2.1 res.2.2.1 res.2.2.2) +
       countProp xs (fun tp =>
         let yF := fun u => forsLeafHashesOf Pi (tp.P u) (tp.uc u).forsSk
@@ -3509,7 +3545,7 @@ theorem slincs128_end_to_end_mu_suf_cma {U : Nat} {N Seed Msg Opt Rand : Type} [
           MuSufWin Pi (vkHybrid Pi tp.P tp.uc 3) (execG2t Pi tp.P tp.uc (idealPrfMsgOracle tp) 3 A) ∧
           ¬ MuBadColAt Pi tp.P tp.uc 3 (execG2t Pi tp.P tp.uc (idealPrfMsgOracle tp) 3 A)) →
         (let res := B_pre_exec Pi tp.P (fun u => (tp.uc u).forsSk) (realSmPreChal Pi tp.P tp.uc)
-                      (fun u => (tp.uc u).wotsSk) (idealPrfMsgOracle tp) A
+                      (realSmPreW0Zero Pi tp.P tp.uc) (idealPrfMsgOracle tp) A
          GameSmPreWin Pi tp.P tp.uc BadSeed res.2.1 res.2.2.1 res.2.2.2) ∨
         ((let yF := fun u => forsLeafHashesOf Pi (tp.P u) (tp.uc u).forsSk
           let res := B_opre_run Pi tp.P yF tp.uc (fun u => (tp.uc u).forsSk) (idealPrfMsgOracle tp) A
@@ -3526,7 +3562,7 @@ theorem slincs128_end_to_end_mu_suf_cma {U : Nat} {N Seed Msg Opt Rand : Type} [
     have h1 := countProp_mono xs _ _ hsub
     have h2 := countProp_or_le xs
       (fun tp => let res := B_pre_exec Pi tp.P (fun u => (tp.uc u).forsSk) (realSmPreChal Pi tp.P tp.uc)
-                              (fun u => (tp.uc u).wotsSk) (idealPrfMsgOracle tp) A
+                              (realSmPreW0Zero Pi tp.P tp.uc) (idealPrfMsgOracle tp) A
                  GameSmPreWin Pi tp.P tp.uc BadSeed res.2.1 res.2.2.1 res.2.2.2)
       (fun tp => (let yF := fun u => forsLeafHashesOf Pi (tp.P u) (tp.uc u).forsSk
                   let res := B_opre_run Pi tp.P yF tp.uc (fun u => (tp.uc u).forsSk) (idealPrfMsgOracle tp) A
@@ -3652,7 +3688,7 @@ theorem slincs128_byte_level_mu_suf_cma {U : Nat} {N Seed Msg Opt Rand : Type} [
                (fun tp => B_ud3 Pi A_spec BadSeed tp (idealUd3Chal tp)) +
     countProp xs (fun tp =>
       let res := B_pre_exec Pi tp.P (fun u => (tp.uc u).forsSk) (realSmPreChal Pi tp.P tp.uc)
-                   (fun u => (tp.uc u).wotsSk) (idealPrfMsgOracle tp) A_spec
+                   (realSmPreW0Zero Pi tp.P tp.uc) (idealPrfMsgOracle tp) A_spec
       GameSmPreWin Pi tp.P tp.uc BadSeed res.2.1 res.2.2.1 res.2.2.2) +
     countProp xs (fun tp =>
       let yF := fun u => forsLeafHashesOf Pi (tp.P u) (tp.uc u).forsSk
@@ -3970,7 +4006,7 @@ theorem slincs128_concrete_byte_mu_suf_cma {U : Nat} {Msg Opt : Type}
                (fun tp => B_ud3 Pi A_spec BadSeed tp (idealUd3Chal tp)) +
     countProp xs (fun tp =>
       let res := B_pre_exec Pi tp.P (fun u => (tp.uc u).forsSk) (realSmPreChal Pi tp.P tp.uc)
-                   (fun u => (tp.uc u).wotsSk) (idealPrfMsgOracle tp) A_spec
+                   (realSmPreW0Zero Pi tp.P tp.uc) (idealPrfMsgOracle tp) A_spec
       GameSmPreWin Pi tp.P tp.uc BadSeed res.2.1 res.2.2.1 res.2.2.2) +
     countProp xs (fun tp =>
       let yF := fun u => forsLeafHashesOf Pi (tp.P u) (tp.uc u).forsSk
