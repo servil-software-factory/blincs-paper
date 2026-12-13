@@ -25,9 +25,12 @@
 \blincstitle%
   {BLINCS in Context: Post-Quantum Signature Trade-Offs}%
   {Hash-only security, cost, and performance compared against hash-based, symmetric-ZK, and lattice signatures}%
-  {Zooko Wilcox (Shielded Labs) with extensive use of AI \textperiodcentered{} 11 December 2026 \textperiodcentered{} \tg{v2.6}\footnote{Aligned with \emph{BLINCS Specification} (suite \tg{2026-12-10-r2}, doc rev \tg{2026-12-11-r3}, commit \tg{1490aa1})~\cite{blincs_spec}, companion standard-model security analysis (\tg{v2.5})~\cite{blincs_sec}, white-box cryptanalysis (\tg{v2.2}, Study~V9)~\cite{blincs_whitebox}, and 7-host native silicon dataset \tg{2026-12-10-blincs-128}~\cite{benchsigs2026}.}}
+  {Zooko Wilcox (Shielded Labs) with extensive use of AI \textperiodcentered{} 11 December 2026\footnote{Companion to the \emph{BLINCS Specification}~\cite{blincs_spec}, \emph{SLINCS-$N$: Standard-Model Security Reductions and Dual Formal Verification}~\cite{blincs_sec}, the \emph{BLINCS White-Box Cryptanalysis}~\cite{blincs_whitebox}, and the 7-host \tg{bench-sigs} dataset~\cite{benchsigs2026}; exact pins appear in the references.}}
 
 \begin{blincsabstract}[Executive Summary]
+The \href{https://servil-software-factory.github.io/blincs-paper/SLINCS_DESIGN_AND_MOTIVATION.pdf}{design paper} explains the choices we made for SLINCS and BLINCS. To protect people, a signature scheme must be both secure and practical. Here we measure BLINCS against other post-quantum signatures on both questions: what a forger would have to break, and what using the scheme costs.
+
+\medskip
 \textbf{BLINCS} is a stateless post-quantum signature scheme resting on one symmetric primitive: keyed BLAKE3 with its default 32-byte output. Every internal hash is a single 64-byte compression call; only hashing messages longer than 64 bytes (to derive the 32-byte per-signature salt and message digest) spans multiple blocks. BLAKE3's ARX lineage has been analysed since Salsa20 (2005). Lean~4 and HOL~Light check the probability bound for the standard-model reduction, including adaptive queries and byte encodings~\cite{blincs_sec}. A companion white-box study analyzes BLAKE3 in the BLINCS domains and estimates quantum circuit costs~\cite{blincs_whitebox}.
 
 \medskip
@@ -65,7 +68,7 @@
 \textbf{FN-DSA-512} & NTRU lattice & --- / no & 897 & 666\textsuperscript{\ddag} & \textbf{1,563} & 128-bit (NIST Cat.~1 / AES-128) \\
 \bottomrule
 \end{tabularx}
-\tblnote{Cat.~1 = AES-128 key-search work; Cat.~2 = SHA-256 collision work; ``--- / no'' = no analogous few-time tree cap. BLINCS follows specification \tg{rev 2026-12-10-r2}~\cite{blincs_spec} (48\,B VK $= 32$\,B $P \parallel 16$\,B \tg{root}). *Bonsai~\cite{bonsai2026} (\tg{zpq-blake2-160} v0.4.0-rc.2) targets 160-bit classical EUF-CMA ($2^{21}$ Regular / $2^{28}$ Custody). \textsuperscript{\P}The $q{=}2^{24}$ Cat.~1 small instance of NIST SP~800-230 IPD~\cite{nist2026sp800230} ($h{=}22, d{=}1, k{=}6, a{=}24, w{=}4$). \textsuperscript{\dag}Official \tg{ethereum/lean-sphincs}~\cite{leansphincs2026} (Keccak-256, 18\,B nodes, fixed 36\,B messages): Lean~4 Random Permutation Model (RPM) \tg{SUF-CMA} caps at $340\text{k}$ signatures for Standard users ($2^{10}$ kept top leaves) and $32.61\text{M}$ for Automated users ($2^{18}$ full top tree); Appendix~\ref{app:matched} compares multi-user scaling. \textsuperscript{\S}RFC~8554~\cite{mcgrew2019lms} specifies 32\,B SHA-256 nodes (shown at $w{=}8$ b/digit; $w{=}2$ gives 9,940\,B and $w{=}4$ gives 5,716\,B; SP~800-208~\cite{nist2020sp800208} 24\,B nodes give 2,332\,B at $w{=}8$). XMSS\textsuperscript{MT} is represented by the HSS/LMS stateful anchor. \textsuperscript{\ddag}Padded Falcon-512~\cite{prest2020falcon}; final FIPS~206 framing may differ.}
+\tblnote{Cat.~1 = AES-128 key-search work; Cat.~2 = SHA-256 collision work; ``--- / no'' = no analogous few-time tree cap. BLINCS follows the normative specification~\cite{blincs_spec} (48\,B VK $= 32$\,B $P \parallel 16$\,B \tg{root}). *Bonsai~\cite{bonsai2026} (\tg{zpq-blake2-160} v0.4.0-rc.2) targets 160-bit classical EUF-CMA ($2^{21}$ Regular / $2^{28}$ Custody). \textsuperscript{\P}The $q{=}2^{24}$ Cat.~1 small instance of NIST SP~800-230 IPD~\cite{nist2026sp800230} ($h{=}22, d{=}1, k{=}6, a{=}24, w{=}4$). \textsuperscript{\dag}Official \tg{ethereum/lean-sphincs}~\cite{leansphincs2026} (Keccak-256, 18\,B nodes, fixed 36\,B messages): the Lean~4 random-permutation-model analysis gives signing limits of $340\text{k}$ signatures for Standard users ($2^{10}$ kept top leaves) and $32.61\text{M}$ for Automated users ($2^{18}$ full top tree); Appendix~\ref{app:matched} compares multi-user scaling. \textsuperscript{\S}RFC~8554~\cite{mcgrew2019lms} specifies 32\,B SHA-256 nodes (shown at $w{=}8$ b/digit; $w{=}2$ gives 9,940\,B and $w{=}4$ gives 5,716\,B; SP~800-208~\cite{nist2020sp800208} 24\,B nodes give 2,332\,B at $w{=}8$). XMSS\textsuperscript{MT} is represented by the HSS/LMS stateful anchor. \textsuperscript{\ddag}Padded Falcon-512~\cite{prest2020falcon}; final FIPS~206 framing may differ.}
 \end{table}
 
 % ====================================================================
@@ -82,7 +85,7 @@ Lattice schemes rely on structured algebraic problems (Module-LWE/SIS, NTRU); st
 The compared alternatives represent three hardness families (Table~\ref{tab:assumptions}):
 \textbf{hash-only schemes} rely exclusively on symmetric hashes;
 \textbf{FAEST~v3}~\cite{baum2023faest,faest2026spec} proves knowledge of an AES-128 or Even--Mansour key via a Vector Oblivious Linear Evaluation (VOLE)-in-the-Head proof without lattices or few-time caps; and
-\textbf{ML-DSA-44}~\cite{nist2024fips204} and \textbf{FN-DSA-512}~\cite{prest2020falcon} rely on algebraic lattices (Module-LWE/SIS and NTRU). Throughout this paper, \textbf{BLINCS} refers to the $N{=}128$ BLAKE3 instantiation of the width-parametrized \tg{SLINCS-$N$} framework (specification \tg{rev 2026-12-10-r2}~\cite{blincs_spec}), \textbf{Bonsai} refers to \tg{ZPQ-B2SB-160} (\tg{0.4.0-rc.2} @ \tg{8b4c6d70})~\cite{bonsai2026}, and \textbf{leanSPHINCS} refers to \tg{ethereum/lean-sphincs} (@ \tg{28e21de4})~\cite{leansphincs2026}.
+\textbf{ML-DSA-44}~\cite{nist2024fips204} and \textbf{FN-DSA-512}~\cite{prest2020falcon} rely on algebraic lattices (Module-LWE/SIS and NTRU). Throughout this paper, \textbf{BLINCS} refers to the $N{=}128$ BLAKE3 instantiation of the width-parameterized \tg{SLINCS-$N$} framework~\cite{blincs_spec}, \textbf{Bonsai} refers to \tg{ZPQ-B2SB-160} (\tg{0.4.0-rc.2} @ \tg{8b4c6d70})~\cite{bonsai2026}, and \textbf{leanSPHINCS} refers to \tg{ethereum/lean-sphincs} (@ \tg{28e21de4})~\cite{leansphincs2026}.
 
 \begin{table}[!htbp]
 \centering
@@ -97,7 +100,7 @@ The compared alternatives represent three hardness families (Table~\ref{tab:assu
 \midrule
 \hlrow
 \textbf{BLINCS} & BLAKE3 (16\,B nodes, 32\,B out, 32\,B $P$) &
-  Standard-model \tg{MU-SUF-CMA} ($U{=}10^{15}$)~\cite{blincs_sec}; hedged; $q \le 10^{9}$ &
+  Standard-model \tg{MU-EUF-CMA} ($U{=}10^{15}$)~\cite{blincs_sec}; hedged; $q \le 10^{9}$ &
   Spec~\cite{blincs_spec}, 32 results checked in Lean~4 and HOL~Light (221 / 251 audit entries)~\cite{blincs_sec}, white-box study~\cite{blincs_whitebox}. \\
 \textbf{SLH-DSA-128s/f} & SHA-256 or SHAKE256 &
   EUF-CMA~\cite{bernstein2019sphincsplus,hulsing2022sphincsplus}; hedged or deterministic; $0$--$255$\,B context; $q \le 2^{64}$ &
@@ -353,7 +356,7 @@ A deterministic signer derives each signature from the key and the message alone
 \begin{blincscallout}
 \noindent\textbf{\sffamily\color{ink}Measurement and Model Provenance.}
 \begin{itemize}
-  \item \textbf{Measured:} Desktop and server single-core timings across BLINCS and nine other post-quantum builds come from the same 7-host \tg{bench-sigs} harness (\tg{260838c4}~\cite{benchsigs2026}): dataset \tg{2026-12-10-blincs-128} measures BLINCS (\tg{rev 2026-12-10-r2} @ \tg{5b6e809b}~\cite{blincs_impl}, single-threaded, \tg{rayon} disabled), Bonsai (\tg{0.4.0-rc.2} @ \tg{8b4c6d70}, Regular \& Custody), and leanSPHINCS (\tg{leansphincs-rs} 0.1.0 @ \tg{46689453}, \tg{Profile::Standard}), paired on the same seven quiet hosts with SLH-DSA, FN-DSA, ML-DSA, and FAEST baseline medians reused from run \tg{4654fb7}. Cortex-M33/M55 Flash and stack footprints come from compiled \tg{\#![no\_std]} ELFs (\tg{blincs} @ \tg{54f5d4d6}). Hardware-wallet Bonsai (\tg{docs/measurements.md} @ \tg{8b4c6d70}), \tg{pqm4} STM32F4 lattice figures, and \tg{ethereum/lean-sphincs} EVM gas (\tg{28e21de4}) are transcribed from their cited sources.
+  \item \textbf{Measured:} Desktop and server single-core timings across BLINCS and nine other post-quantum builds come from the same 7-host \tg{bench-sigs} harness (\tg{260838c4}~\cite{benchsigs2026}): dataset \tg{2026-12-10-blincs-128} measures BLINCS (\tg{blincs} @ \tg{5b6e809b}~\cite{blincs_impl}, single-threaded, \tg{rayon} disabled), Bonsai (\tg{0.4.0-rc.2} @ \tg{8b4c6d70}, Regular \& Custody), and leanSPHINCS (\tg{leansphincs-rs} 0.1.0 @ \tg{46689453}, \tg{Profile::Standard}), paired on the same seven quiet hosts with SLH-DSA, FN-DSA, ML-DSA, and FAEST baseline medians reused from run \tg{4654fb7}. Cortex-M33/M55 Flash and stack footprints come from compiled \tg{\#![no\_std]} ELFs (\tg{blincs} @ \tg{54f5d4d6}). Hardware-wallet Bonsai (\tg{docs/measurements.md} @ \tg{8b4c6d70}), \tg{pqm4} STM32F4 lattice figures, and \tg{ethereum/lean-sphincs} EVM gas (\tg{28e21de4}) are transcribed from their cited sources.
   \item \textbf{Modeled:} 100\,MHz Cortex-M33 cycle counts for BLINCS (using the Z3-proved, QEMU-verified Thumb-2 BLAKE3 kernel), SLH-DSA, and Bonsai, plus pure $\mathbb{F}_2$-R1CS hash-core constraint counts.
   \item \textbf{Checked:} \tgu{check_comparison_counts.py} checks wire sizes, hash counts, verification steps, FORS estimates, setup costs, WOTS reuse, MCU and R1CS models, and parses both panels of Table~\ref{tab:bench7}. Separately, \tgu{check_fors_bounds.py} checks the rounding of the SLINCS FORS table~\cite{blincs_sec} by integer enclosures.
 \end{itemize}
@@ -362,7 +365,7 @@ A deterministic signer derives each signature from the key and the message alone
 \subsection{Platform-Independent Operation Counts and Caching}
 \label{sec:intrinsic}
 
-BLINCS's efficiency numbers follow from one design choice: capping each key at $10^{9}$ signatures instead of $2^{64}$ shrinks the hypertree from $H{=}63, d{=}7$ (SLH-DSA-128s) to $H{=}30, d{=}3$ ($[8,8,14]$). Fewer layers cut both WOTS chains ($3$ vs.\ $7$) and authentication paths ($30$ vs.\ $63$), which paired with constant-sum \tg{WOTS-MT} ($S{=}89$ steps/layer) and single-block 4-ary \tg{QuadFold} yields fixed-work \textbf{560} BLAKE3 compressions on 0--64\,B verification (Table~\ref{tab:call_breakdown}). Caching the 14-level top tree ($512$\,KiB full host cache; down to 16 or 4\,KiB on embedded Flash) yields fixed-work signing (\textbf{240,832} compressions on 512\,KiB; 241,252 on 256\,KiB; 250,552 on 16\,KiB; 280,312 on 4\,KiB), while the 14-level top tree itself sets the one-time unpruned KeyGen cost at \textbf{5,079,039} compressions ($21.1\times$ a cached Sign).
+BLINCS's efficiency numbers follow from one design choice: capping each key at $10^{9}$ signatures instead of $2^{64}$ shrinks the hypertree from $H{=}63, d{=}7$ (SLH-DSA-128s) to $H{=}30, d{=}3$ ($[8,8,14]$). The shorter hypertree reduces WOTS signatures from seven to three and authentication-path nodes from $63$ to $30$, which paired with constant-sum \tg{WOTS-MT} ($S{=}89$ steps/layer) and single-block 4-ary \tg{QuadFold} yields fixed-work \textbf{560} BLAKE3 compressions on 0--64\,B verification (Table~\ref{tab:call_breakdown}). Caching the 14-level top tree ($512$\,KiB full host cache; down to 16 or 4\,KiB on embedded Flash) yields fixed-work signing before the C3 check (\textbf{240,832} compressions on 512\,KiB; 241,252 on 256\,KiB; 250,552 on 16\,KiB; 280,312 on 4\,KiB), while the 14-level top tree itself sets the one-time unpruned KeyGen cost at \textbf{5,079,039} compressions ($21.1\times$ a cached Sign).
 
 Table~\ref{tab:call_breakdown} decomposes short-message verification calls across five stateless hash-based schemes, illustrating why each scheme lands where it does: BLINCS's 560 calls vs.\ SLH-DSA-SHA2-128s's 2,378 p99 come mainly from $d{=}3$ vs.\ $d{=}7$ WOTS layers ($267$ vs.\ $2{,}055$ p99 chain steps), while NIST SP~800-230 Cat.~1 achieves 319 p99 verification calls via a single layer ($d{=}1, h{=}22, w{=}4$) at the cost of 302.0M FORS signing compressions per signature (Table~\ref{tab:intrinsic}).
 
@@ -420,7 +423,7 @@ Table~\ref{tab:intrinsic} lists 64\,B operation counts grouped by primitive fami
 \textbf{SLH-DSA-SHAKE-128s} & $2^{64}$ & 7,888 & 290 & 2,200 & 1,910 & 2,339 & 16\,KiB full top cache; 2p sign / 1p ver \\
 \midrule
 \rowcolor{warmtint}\multicolumn{8}{l}{\textbf{\textcolor{accent}{Keccak-256 / SHAKE256}} \textit{(Keccak-$f[1600]$ permutations, 136\,B rate; fixed 36\,B message)}} \\
-\textbf{leanSPHINCS} (Std.) & $340\text{k}$ & 5,682 & 565 & --- & 86\textsuperscript{\S} & \textbf{829} & Fixed Ver (812 calls, $\le 83.0\text{k}$ EVM gas); 36.1\,KiB cache \\
+\textbf{leanSPHINCS} (Std.) & $340\text{k}$ & 5,682 & 565 & --- & 86\textsuperscript{\S} & \textbf{829} & Fixed Ver (829 perms / 812 calls, $\le 83.0\text{k}$ EVM gas); 36.1\,KiB cache \\
 \textbf{leanSPHINCS} (Auto.) & $32.6\text{M}$ & 5,682 & 144,700 & 144,800 & 86\textsuperscript{\S} & \textbf{829} & Fixed Ver; 9.00\,MiB full top cache ($2^{18}$ leaves) \\
 \bottomrule
 \end{tabularx}
@@ -870,7 +873,7 @@ BLINCS verifies short messages faster than every other hash-based scheme on all 
 \label{sec:proofs}
 % ====================================================================
 
-One difference between proofs is where the reduction stops. Earlier SPHINCS+ work~\cite{bernstein2019sphincsplus} uses decisional second-preimage resistance (\tg{sm-dspr}). H\"ulsing and Kudinov~\cite[Thm.~1, \S5]{hulsing2022sphincsplus} avoid it on Winternitz chains with $w-2=14$ \tg{sm-ud} hops. For FORS, the EasyCrypt proof by Barbosa et al.~\cite[Thms.~1--2]{BDHMS24} reaches an opening-preimage game, then bounds it by a decisional term plus three times a target-collision term. BLINCS retains the opening game directly, in a multi-key form (\tg{SM-oPRE}). It uses three \tg{SM-UD} hops at $w=5$ and \tg{SM-PRE} for chains. The adversary can choose among $10^{15}$ keys and win with a second signature on a previously signed message~\cite{blincs_sec}.
+One difference between proofs is where the reduction stops. Earlier SPHINCS+ work~\cite{bernstein2019sphincsplus} uses decisional second-preimage resistance (\tg{sm-dspr}). H\"ulsing and Kudinov~\cite[Thm.~1, \S5]{hulsing2022sphincsplus} avoid it on Winternitz chains with $w-2=14$ \tg{sm-ud} hops. For FORS, the EasyCrypt proof by Barbosa et al.~\cite[Thms.~1--2]{BDHMS24} reaches an opening-preimage game, then bounds it by a decisional term plus three times a target-collision term. BLINCS retains the opening game directly, in a multi-key form (\tg{SM-oPRE}). It uses three \tg{SM-UD} hops at $w=5$ and \tg{SM-PRE} for chains. The adversary may forge a signature on a message previously unsigned under the chosen key, among $10^{15}$ verifying keys~\cite{blincs_sec}.
 
 The same choice is available for other schemes. Appendix~\ref{app:proofs} gives single-key arguments for the abstract interfaces of SLH-DSA, SP~800-230, Bonsai Custody and injective constant-sum WOTS variants. Adaptive opening is a substantive assumption. For example, a reduction to plain one-wayness can mark each target independently with probability $1/(kq_s+1)$, embed challenges only at marked positions, and abort on a marked opening. The chance of marking the winning index but none of the opened indices is at least $1/(e(kq_s+1))$. This particular guessing argument costs a factor of about $2^{35.34}$ for BLINCS or $2^{69.25}$ for SLH-DSA-128s.
 
@@ -916,8 +919,8 @@ The virtual tree costs $S_0=U C_{\mathrm{all}}$ calls to construct. With a unit 
   $U{\cdot}C_{\mathrm{tree}} \approx 2^{130.2} > 2^{128}$ (\tg{-128s}; $C_{\mathrm{tree}} \approx 2^{80.4}$, $U{=}1$ setup $\approx 2^{-44.0}$) &
   $O(2^{47.2})$ $F/T$ calls/user + $O(N_{\mathrm{wots}}{\cdot}2^{32})$ worst-case $G$-trials ($\approx 2^{44.0}$ exp.\ ideal-$G$ trials) &
   \textbf{Proof artifact.} Full-tree materialization reflects simulator accounting; removing it is open. \\
-\textbf{Strong unforgeability (\tg{SUF-CMA})} &
-  Standard model, $U\le10^{15}$; 32 results (221 Lean~4 / 251 HOL~Light checks at \tg{7532a57}) &
+\textbf{Unforgeability target} &
+  \tg{MU-EUF-CMA}, standard model, $U\le10^{15}$; 32 results (221 Lean~4 / 251 HOL~Light checks at \tg{7532a57}) &
   Conditional standard-model bound for one key (\tg{s-m-etcr}, \tg{s-ITSR}, \tg{sm-tcr}; Prop.~\ref{prop:slh_suf}) &
   Conditional std.-model bound for Custody (deterministic $c$ release); leanSPHINCS proves classical RPM \tg{SUF-CMA} in Lean~4 &
   \textbf{Mixed:} deterministic encoding gives \tg{SUF-CMA} without counter-skip assumptions; all bounds are conditional on primitive games. \\
@@ -934,7 +937,7 @@ The virtual tree costs $S_0=U C_{\mathrm{all}}$ calls to construct. With a unit 
 
 \begin{blincscallout}
 \noindent\textbf{\sffamily\color{ink}Scope Notice.}
-The theorems and propositions in this appendix place abstract checksum-WOTS hypertrees (SLH-DSA and SP~800-230 interfaces), Bonsai Custody mode, and injective constant-sum WOTS variants inside one uniform \tg{sm-dspr}-free standard-model framework scoped to each scheme's internal pure-mode message interface (external pre-hash APIs add a separate pre-hash collision term and also require unambiguous mode, algorithm, context, and digest framing). Applying these abstract reductions to any concrete implementation additionally requires verifying serialized tweak injectivity, canonical parsing, and (for Bonsai) verifier enforcement of the digit-hash validity check. Throughout this appendix, $n$ denotes the node length in \textbf{bytes}, so node strings live in $\{0,1\}^{8n}$ and public seeds live in $\mathcal{P} = \{0,1\}^{8n}$.
+Comparing schemes under one uniform proof route separates genuine structural differences from proof artifacts. The theorems and propositions in this appendix place abstract checksum-WOTS hypertrees (SLH-DSA and SP~800-230 interfaces), Bonsai Custody mode, and injective constant-sum WOTS variants inside one uniform \tg{sm-dspr}-free standard-model framework scoped to each scheme's internal pure-mode message interface (external pre-hash APIs add a separate pre-hash collision term and also require unambiguous mode, algorithm, context, and digest framing). Applying these abstract reductions to any concrete implementation additionally requires verifying serialized tweak injectivity, canonical parsing, and (for Bonsai) verifier enforcement of the digit-hash validity check. Throughout this appendix, $n$ denotes the node length in \textbf{bytes}, so node strings live in $\{0,1\}^{8n}$ and public seeds live in $\mathcal{P} = \{0,1\}^{8n}$.
 \end{blincscallout}
 
 \subsection{Common Primitive Security Definitions}
