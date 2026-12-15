@@ -8,9 +8,9 @@
 \tolerance=900
 \emergencystretch=2.5em
 
-\blincsshorttitle{SLINCS-N Security Reductions and Dual Formal Verification}
+\blincsshorttitle{SLINCS: Standard-Model Security Reductions}
 \hypersetup{
-  pdftitle={SLINCS-N[Pi\_PRF, Pi\_THF, Pi\_msg]: Standard-Model Security Reductions and Dual Formal Verification},
+  pdftitle={SLINCS: Stateless Digital Signatures from Symmetric Primitives},
   pdfauthor={Zooko Wilcox (Shielded Labs) with extensive use of AI}
 }
 
@@ -54,12 +54,12 @@
 
 \begin{document}
 
-\blincstitle{SLINCS-\textit{N}: Standard-Model Security Reductions and Dual Formal Verification}%
-  {Proofs Without \tg{SM-DSPR}, Checked in Lean~4 and HOL~Light}%
+\blincstitle{SLINCS: Stateless Digital Signatures from Symmetric Primitives}%
+  {Straight-Line Security Reductions to Falsifiable Assumptions in the Standard~Model}%
   {Zooko Wilcox (Shielded Labs) with extensive use of AI \textperiodcentered{} 11 December 2026\footnote{Companion to the \emph{BLINCS Specification}~\cite{blincs_spec} and \emph{Design Rationale and Scope}~\cite{blincs_design}; pinned formal sources appear in the references.}}
 
 \begin{blincsabstract}[Abstract]
-\textbf{SLINCS} ($\SLINCSfull$, for $N \in \{128,144,160\}$) is a stateless hash-based signature framework. Its design addresses an ``unknown unknown'' in post-quantum cryptography: which property of a widely deployed hash function might fail next?
+\textbf{SLINCS} ($\SLINCSfull$, for $N \in \{128,144,160\}$) is a stateless hash-based signature framework. Its design is intended to minimize the risk of failure due to novel cryptanalysis.
 \par\smallskip
 Nine straight-line reductions establish a standard-model bound on multi-user existential unforgeability (\tg{MU-EUF-CMA}) for up to $10^{15}$ users signing up to $10^9$ messages each (Theorem~\ref{thm:main}). The reduction uses pseudorandomness, target-collision and preimage resistance, three undetectability hops, and one-stage target-subset resilience. It assumes adaptive-opening preimage resistance directly, as a testable game, in place of the decisional second-preimage resistance (\tg{SM-DSPR}) used by earlier SPHINCS$^+$ proofs.
 \par\smallskip

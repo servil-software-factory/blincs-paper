@@ -25,7 +25,7 @@
 \blincstitle%
   {BLINCS in Context: Post-Quantum Signature Trade-Offs}%
   {Hash-only security, cost, and performance compared against hash-based, symmetric-ZK, and lattice signatures}%
-  {Zooko Wilcox (Shielded Labs) with extensive use of AI \textperiodcentered{} 11 December 2026\footnote{Companion to the \emph{BLINCS Specification}~\cite{blincs_spec}, \emph{SLINCS-$N$: Standard-Model Security Reductions and Dual Formal Verification}~\cite{blincs_sec}, the \emph{BLINCS White-Box Cryptanalysis}~\cite{blincs_whitebox}, and the 7-host \tg{bench-sigs} dataset~\cite{benchsigs2026}; exact pins appear in the references.}}
+  {Zooko Wilcox (Shielded Labs) with extensive use of AI \textperiodcentered{} 11 December 2026\footnote{Companion to the \emph{BLINCS Specification}~\cite{blincs_spec}, \emph{SLINCS: Stateless Digital Signatures from Symmetric Primitives} (security reductions)~\cite{blincs_sec}, the \emph{BLINCS White-Box Cryptanalysis}~\cite{blincs_whitebox}, and the 7-host \tg{bench-sigs} dataset~\cite{benchsigs2026}; exact pins appear in the references.}}
 
 \begin{blincsabstract}[Executive Summary]
 The \href{https://servil-software-factory.github.io/blincs-paper/SLINCS_DESIGN_AND_MOTIVATION.pdf}{design paper} explains the choices we made for SLINCS and BLINCS. To protect people, a signature scheme must be both secure and practical. Here we measure BLINCS against other post-quantum signatures on both questions: what a forger would have to break, and what using the scheme costs.
@@ -1289,7 +1289,7 @@ Table~\ref{tab:all7hosts} completes Table~\ref{tab:bench7} by listing all seven 
 Zooko Wilcox (Shielded Labs) with extensive use of AI, \emph{BLINCS Specification} (\tg{rev 2026-12-10-r2}, doc rev \tg{2026-12-11-r3}, commit \tg{1490aa1}), Dec.\ 2026, \url{https://github.com/servil-software-factory/blincs-paper/blob/1490aa1/BLINCS_SPEC.pdf}.
 
 \bibitem{blincs_sec}
-Zooko Wilcox (Shielded Labs) with extensive use of AI, \emph{SLINCS-$N$: Standard-Model Security Reductions and Dual Formal Verification} (\tg{v2.5}; 32 results checked in Lean~4 and HOL~Light~3.2.0, 221 / 251 audit entries; \href{https://github.com/servil-software-factory/blincs-paper/tree/7532a57fda904a043bc89aeafcef0cafe9965acd/lean}{sources at \tg{7532a57}}), Dec.\ 2026, \url{https://github.com/servil-software-factory/blincs-paper} (\tg{BLINCS\_SECURITY\_REDUCTION.pdf}).
+Zooko Wilcox (Shielded Labs) with extensive use of AI, \emph{SLINCS: Stateless Digital Signatures from Symmetric Primitives} (\tg{v2.5}; 32 results checked in Lean~4 and HOL~Light~3.2.0, 221 / 251 audit entries; \href{https://github.com/servil-software-factory/blincs-paper/tree/7532a57fda904a043bc89aeafcef0cafe9965acd/lean}{sources at \tg{7532a57}}), Dec.\ 2026, \url{https://github.com/servil-software-factory/blincs-paper} (\tg{BLINCS\_SECURITY\_REDUCTION.pdf}).
 
 \bibitem{blincs_whitebox}
 D.~Jonte, \emph{White-Box Cryptanalysis, Quantum Cost Modeling, and Whole-System Design Analysis of BLINCS (\tg{v2.2}, Study~V9)}, Dec.\ 2026, \url{https://github.com/devonjonte/blincs-paper/blob/e51e378/BLINCS_WHITEBOX.pdf} (BLAKE3: \tg{94e58415ea6c9ce8f02fa1d77fc38efe1cb280cc6b1b93c9a0e5e722c03b4d44}).
