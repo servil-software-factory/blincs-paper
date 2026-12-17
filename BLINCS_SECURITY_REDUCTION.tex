@@ -37,6 +37,9 @@
 \newcommand{\Pimsg}{\Pi_{\mathrm{msg}}}
 \newcommand{\SLINCSfull}[1][N]{\mathrm{SLINCS}\text{-}#1[\Piprf,\allowbreak\Pithf,\allowbreak\Pimsg]}
 \newcommand{\SLINCS}[1][N]{\mathrm{SLINCS}\text{-}#1}
+\newcommand{\SLf}[1][N]{\mathrm{SLINCS}\text{-}\mathrm{f}\text{-}#1}
+\newcommand{\SLffull}[1][N]{\mathrm{SLINCS}\text{-}\mathrm{f}\text{-}#1[\Piprf,\allowbreak\Pithf]}
+\newcommand{\Mf}{\mathcal{M}_{\mathrm{f}}}
 \newcommand{\addr}{t}
 \newcommand{\Adv}{\mathrm{Adv}}
 \newcommand{\BadCol}{\mathrm{BadCol}}
@@ -297,6 +300,39 @@ Placing height~14 at the static top layer front-loads work into one-time key gen
 
 \paragraph{Root-independent message hashing.}
 Signing makes one message pass to derive the salt and one to select FORS leaves; verification makes only the second pass. Omitting $\tg{root}$ from $\tgu{H_msg}$ lets the \tg{ITSR} challenger issue public seeds before any hypertree is built, cleanly decoupling message-hash security from tree construction. Two single-block $\Pithf$ calls (\tg{0x1}, \tg{0x2}) isolate $\Pimsg(K_{\mathrm{msg}}, M)$ from both raw salt input and the parsed leaf selector.
+
+\subsection{SLINCS-f: The Fixed-Length Subset}
+\label{sec:slincsf}
+
+SLINCS-f is the fixed-length subset of $\SLINCS$, fixed-length in the sense already used for $\Pithf$: one block of at most 64 bytes. It signs only messages that fit in that block, so that every primitive call, including the two that read the message, takes a single block.
+
+\paragraph{Definition.}
+Let $\Mf := \{0,1\}^{\le 64\,\mathrm{B}}$ be the set of byte strings of at most 64 bytes. The empty string is a message, and strings of different lengths are different messages. $\SLffull$ is the signature scheme on $\Mf$ obtained from $\SLINCSfull$ by replacing its two calls to $\Pimsg$ with calls to the short-input primitives at tweak zero:
+\[
+  R = \Piprf(K_{\mathrm{salt}}, M, 0), \qquad
+  D_{\mathrm{msg}} = \Pi_{\mathrm{THF},32}(K_{\mathrm{msg}}, M, 0).
+\]
+Everything else is as in $\SLINCS$: key generation, the derivations of $K_{\mathrm{salt}}$, $K_{\mathrm{msg}}$ and $X$, FORS, the hypertree, the twelve structured domains of Table~\ref{tab:domains}, and the encodings of keys and signatures. $\tgu{Sign}$ and $\tgu{Verify}$ reject every message outside $\Mf$. For the two calls above, each short-input primitive accepts one tweak beyond its structured range, $\addr = 0$, with any element of $\Mf$ as data. Tweak zero has selector \tg{0x0} and lies outside all twelve structured sets~\mref{M5}. It asks of the primitives what no structured domain does: data of 65 different lengths under one tweak, and for $\Piprf$ data longer than 32 bytes. The length is part of the input. If $\Pithf$ at tweak zero saw only the zero-padded block and not its length, a signature on any message shorter than 64 bytes would also verify for that message followed by a zero byte. If one function serves both roles, the two tweak-zero calls use the same selector and the same message. Only their keys may differ, as in the two $\Pimsg$ calls of $\SLINCS$. No $\Pimsg$ remains, and verification calls only $\Pithf$.
+
+\paragraph{A subset of SLINCS; BLINCS unchanged.}
+Call a triple $(\Piprf, \Pithf, \Pimsg)$, with its short-input primitives extended to tweak zero, \emph{short-compatible} if, for every key $K$ and every $M \in \Mf$,
+\[
+  \Pimsg(K, M) = \Piprf(K, M, 0) = \Pi_{\mathrm{THF},32}(K, M, 0).
+\]
+For such a triple, $\SLINCSfull$ and $\SLffull$ generate the same keys, and on every message in $\Mf$ they produce the same signature from the same coins and reach the same verification decision: SLINCS-f is exactly $\SLINCS$ with longer messages refused. Every $\SLINCS$ triple has a short-compatible extension: define both tweak-zero maps to equal $\Pimsg$ on $\Mf$. The resulting SLINCS-f depends on $\Pimsg$ only through its values on single blocks. If the short-input primitives bring tweak-zero values of their own that differ from $\Pimsg$, the two schemes need not agree on short messages, and Corollary~\ref{cor:short} still applies to SLINCS-f.
+
+BLINCS needs no change to meet the condition. Its two short-input roles call one keyed BLAKE3 compression function at a counter in $[2^{54}, 2^{58})$. The same function at counter zero, with the actual byte length, flags \tg{0x1B} and the first 32 output bytes, is exactly keyed BLAKE3 on every message in $\Mf$, the empty string included~\mbox{\cite[\S\S1--2]{blincs_spec}}. With that as the tweak-zero value, a BLINCS signature on a message of at most 64 bytes is already a $\SLf[128]$ signature over the BLINCS primitives under the same key, byte for byte, and conversely. SLINCS-f introduces no new wire format and changes nothing in BLINCS.
+
+\paragraph{Why a fixed-length subset.}
+Many messages are short in their own right: a 32-byte key, nonce or identifier fits in one block with room to spare. For these messages neither message call needs a second block, and the message calls are the only place where $\SLINCS$ uses a variable-length hash. Corollary~\ref{cor:short} accordingly bounds forgery by games on $\Piprf$ and $\Pithf$ alone. Every primitive input now fits in one data block. With a single-compression instantiation, no call in key generation, signing or verification chains blocks or combines chaining values. The confinement described in Section~\ref{sec:intro} thus extends from the trees and chains to the message path, and a weakness in the way a variable-length hash chains or combines its blocks has nothing to act on. SLINCS-f itself calls no variable-length hash. A verifier needs $\Pithf$ and nothing else: after the length check it makes exactly 560, 663 or 711 calls, according to the profile (Table~\ref{tab:params}). A signer needs $\Piprf$, $\Pithf$ and a source of uniform 32-byte strings, which Corollary~\ref{cor:short} takes as given.
+
+\paragraph{Using SLINCS-f.}
+The message is the 0 to 64 bytes that the application wants authenticated, including any tag or framing it adds. An input longer than 64 bytes is rejected: never truncated, and never passed to $\SLINCS$ under the same key. An application whose messages all have one length, 32 bytes for instance, may refuse every other length as well: Corollary~\ref{cor:short} covers any such restriction of $\Mf$. Two rules keep the guarantee in force.
+\begin{itemize}[leftmargin=1.5em,itemsep=1.5pt,topsep=2pt]
+  \item \textbf{Dedicate the key.} Corollary~\ref{cor:short} concerns key pairs that sign only messages in $\Mf$ and verifiers that accept only such messages. A signature carries no mark of the subset (for a short-compatible triple it is also a valid $\SLINCS$ signature) and cannot show that its key never signed a longer message. The restriction therefore belongs to the key. Dedicate the key to SLINCS-f at generation. Record that restriction in trusted data alongside every copy of the verifying key. Enforce the 64-byte limit wherever the key signs or verifies. Enforcing it at the verifier alone is not enough. A signature on a longer message opens FORS leaves chosen through $\Pimsg$, and a forger may reuse them under a short message, so signing even one longer message takes the key outside Corollary~\ref{cor:short}. For a short-compatible triple, Theorem~\ref{thm:main} covers such a key, even for forgeries on short messages. Its assumptions on $\Pimsg$ apply, and short and long messages count against the same signing budget. Keys generated independently for other uses do not affect the guarantee.
+  \item \textbf{Sign the data, not a digest of it.} SLINCS-f authenticates exactly the bytes it is given. When those bytes are a digest of longer data, binding the signature to that data rests on the collision resistance of the digest function. That assumption lies outside Corollary~\ref{cor:short}, and $\SLINCS$ avoids it on its own message path. Where the longer data are available to signer and verifier, sign them whole with $\SLINCS$ under a separate key.
+\end{itemize}
+Parameters, signature sizes and the limit of $10^9$ signatures per key are those of $\SLINCS$.
 
 \section{Standard-Model Multi-User EUF-CMA Security}
 \label{sec:main}
@@ -559,6 +595,37 @@ By contrast, $\mathcal{B}_3, \mathcal{B}_{4,t}, \mathcal{B}_5$--$\mathcal{B}_7$ 
 Because every reduction in Theorem~\ref{thm:main} is straight-line---running the adversary once over classical requests and replies without rewinding or copying its private state---the same reductions apply to a quantum adversary that interacts with the games classically, provided the primitive games are hard against such adversaries. The formal strategies in this paper are classical (quantum multi-target search depends on the query model~\cite{HRS16}); the companion white-box study~\cite{blincs_whitebox} prices reversible circuits for the concrete primitive (Section~\ref{sec:scope}).
 \end{remark}
 
+\paragraph{Short messages: SLINCS-f.}
+For $\SLffull$ (Section~\ref{sec:slincsf}), read Definition~\ref{def:assumptions} with every message drawn from $\Mf$ and with the two message maps replaced by their tweak-zero counterparts. Game~(1) then restricts signing requests and the forged message to $\Mf$. In game~(2), $\tgu{PRF_S}$ is unchanged and $\tgu{PRF_msg}$ becomes $\tgu{PRF_msg}^{\mathrm{f}}$, with salt pipeline $(\tgu{opt_rand}, M) \mapsto \Piprf(K_{\mathrm{salt}}, M, 0)$. Game~(7) becomes $\tg{ITSR}^{\mathrm{f}}$: $\tgu{H_msg}$ gives way to $\tgu{H_msg}^{\mathrm{f}}$, which keeps $K_{\mathrm{msg}} = \Pi_{\mathrm{THF},32}(P, R, \addr(\mathtt{0x1}))$ and parses $J$ and the FORS indices from
+\[
+  X = \Pi_{\mathrm{THF},32}\bigl(P,\; \Pi_{\mathrm{THF},32}(K_{\mathrm{msg}}, M, 0),\; \addr(\mathtt{0x2})\bigr).
+\]
+$\tgu{PRF_msg}^{\mathrm{f}}$ involves $\Piprf$ alone and $\tg{ITSR}^{\mathrm{f}}$ involves $\Pithf$ alone. Like the games they replace, both are falsifiable.
+
+\needspace{12\baselineskip}
+\begin{corollary}[Unforgeability of SLINCS-f]
+\label{cor:short}
+Let $N$, $U$, $q_s$, $\omega$ and the target counts be as in Theorem~\ref{thm:main}. For any adversary $\mathcal A$ against $\SLffull$ running in time $t_{\mathcal A}$ with at most $q_s$ signing requests per user and $Q_s\le Uq_s$ in total, the nine straight-line reductions of Table~\ref{tab:games}, run with the tweak-zero maps, each require at most $U C_{\mathrm{all}}$ primitive calls for tree setup and satisfy
+\begin{align*}
+  &\Adv^{\mathrm{EUF\text{-}CMA}}_{U, q_s}(\mathcal{A}) \\
+  &\quad \le \varepsilon_{\mathrm{seed}}(U, \omega)
+     + \Adv^{\mathrm{PRF}_S}_{U, q_{\mathrm{sk}}}(\mathcal{B}_1)
+     + \Adv^{\mathrm{PRF}^{\mathrm{f}}_{\mathrm{msg}}}_{U, q_s}(\mathcal{B}_2) \\
+  &\qquad + \Adv^{\mathrm{SM\text{-}TCR}}_{U, \omega, p_{\mathrm{tcr}}}(\mathcal{B}_3)
+     + \sum_{t=1}^{w-2} \Adv^{\mathrm{SM\text{-}UD}}_{U, \omega, p_{\mathrm{ud}}}(\mathcal{B}_{4,t})
+     + \Adv^{\mathrm{ITSR}^{\mathrm{f}}}_{U, \omega, q_s}(\mathcal{B}_5) \\
+  &\qquad + \Adv^{\mathrm{SM\text{-}oPRE}}_{U, \omega, p_{\mathrm{fors}}, q_{\mathrm{open}}}(\mathcal{B}_6)
+     + \Adv^{\mathrm{SM\text{-}PRE}}_{U, \omega, p_{\mathrm{wots}}}(\mathcal{B}_7).
+\end{align*}
+Each of the nine advantages is measured in a game on one short-input primitive: two on $\Piprf$ and seven on $\Pithf$. No assumption on a variable-length hash appears. For fixed profiles the work of each reduction is $t_{\mathcal A}+O(U C_{\mathrm{all}}+Q_s+1)$.
+\end{corollary}
+
+\begin{proof}
+The proof of Theorem~\ref{thm:main} treats the salt map $(K_{\mathrm{salt}}, M) \mapsto R$ and the digest map $(K_{\mathrm{msg}}, M) \mapsto D_{\mathrm{msg}}$ as arbitrary functions and never relates one to the other. The salt map occurs only in honest signing, where the $\tgu{PRF_msg}$ hop of Step~1 replaces the pipeline by a random function. The digest map occurs only inside the composite $\tgu{H_msg}$, which the reductions evaluate as a public function and whose only assumed property is \tg{ITSR} (Case~2a(i)); Case~2b uses just that it is a function. Substitute the tweak-zero maps and restrict every message to $\Mf$. Each step then reads as before, with $\mathcal B_2$ playing $\tgu{PRF_msg}^{\mathrm{f}}$ and $\mathcal B_5$ playing $\tg{ITSR}^{\mathrm{f}}$; the seed term and the other seven games are untouched. Every message has at most 64 bytes, so the term $L_M$ of the time bound is $O(Q_s+1)$.
+\end{proof}
+
+For a short-compatible triple, $\tgu{PRF_msg}^{\mathrm{f}}$ and $\tg{ITSR}^{\mathrm{f}}$ are the original games with the adversary confined to $\Mf$, so Corollary~\ref{cor:short} assumes no more than Theorem~\ref{thm:main} does. It is then also the special case of Theorem~\ref{thm:main} in which $\mathcal A$ requests and outputs only messages in $\Mf$: along such runs $\mathcal B_2$ and $\mathcal B_5$ submit only short messages. Neither the conditional accounting of Corollary~\ref{cor:concrete} nor the idealized analysis of Section~\ref{sec:fors} requires short-compatibility. The former applies with the two substituted games and the same slope hypotheses. The latter applies with $\tgu{H_msg}^{\mathrm{f}}$ modeled as a random function of $(P,R,M)$ on $\Mf$. Section~\ref{sec:scope} relates Corollary~\ref{cor:short} to the machine-checked results.
+
 \section{Exact Binomial and Multi-User FORS / \tg{ITSR} Analysis}
 \label{sec:fors}
 
@@ -762,6 +829,8 @@ Lean uses interactive trees with early stopping and messages shorter than $2^{64
 \emph{What is proved on paper:} Arguments outside the kernels construct the efficient simulator, bound its runtime and storage, establish the adaptive \tg{ITSR} coupling~\eqref{eq:itsr} and decimal enclosures, and state the straight-line quantum lift (Remark~\ref{rem:quantum}). Simulator setup figures ($U{\cdot}C_{\mathrm{all}}$ and Corollary~\ref{cor:concrete}) measure proof-simulation overhead rather than attack cost (the SLH-DSA setup figure applies our accounting and is not a bound stated in~\cite{HK22,BDHMS24}), and the idealized FORS occupancy margins of Section~\ref{sec:fors} are classical fresh-digest bounds rather than concrete quantum or whole-implementation security ratings.
 
 \emph{Implementation and primitive scope:} Imperative implementation correctness~\cite{blincs_spec} and concrete primitive cryptanalysis~\cite{blincs_whitebox} are addressed separately. As empirical conformance checks alongside the proofs, the C generator reproduces the \href{https://github.com/servil-software-factory/blincs-paper/blob/\pinnedsha/blincs_v2_kat.json}{test-vector file} byte for byte and the Python reference checks three end-to-end vectors and 87 negative tests~\cite{blincs_spec}.
+
+\emph{SLINCS-f:} Corollary~\ref{cor:short} is proved on paper, by the substitution stated in its proof. The 32 results of Table~\ref{tab:mech_index} are unchanged, and none of them names SLINCS-f. At $N=128$ the audited statements come close to it in two ways. Lean's \llink{SlincsV2Capped.lean}{456}{capped\_byte\_bound}, from which the packed theorem of~\mref{M27} is derived, takes a message type, an enumeration of that type and an abstract primitive record. One may take $\Mf$ as the message type, enumerate its elements, and supply the SLINCS-f salt pipeline and parsed digest as the record's two message fields. The packed theorems of both kernels use one unspecified function for the structured short-input calls and a separate unspecified message hash. For BLINCS, choose that hash on $\Mf$ to equal the tweak-zero compression at the actual message length, and restrict the adversary to $\Mf$; the equality with keyed BLAKE3 comes from the specification, not from either kernel. Neither reading is an entry in the audited suite.
 
 \section[Comparison]{Comparison with SPHINCS$^+$, SLH-DSA, and Barbosa et al.~\cite{BDHMS24}}
 \label{sec:compare}
