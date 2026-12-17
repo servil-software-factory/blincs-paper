@@ -342,6 +342,11 @@ Fix $N\in\{128,144,160\}$ ($n=N/8$), $1\le U\le 10^{15}$ users with at most $q_s
 Every game in~(1)--(7) has an efficiently decidable winning predicate and is falsifiable.
 \end{definition}
 
+\paragraph{What a primitive assumption covers.}
+Each game gives one adversary the choices allowed in that game, jointly across users, addresses and input lengths. Security for each choice in isolation would not suffice. For example, two tables could each be uniformly random and yet agree on every entry. A test confined to either table would miss the dependence. In SLINCS-s, both message calls use tweak zero when signing. Their different purposes alone do not justify treating the derived keys as independent.
+
+The game specifies which outputs the adversary sees, when it learns a key and which queries it may repeat. Registering one target at an address does not limit how often a public function can be evaluated there after disclosure. A signature budget is not a bound on those evaluations either. If an analysis of a component game substitutes a simpler key distribution or a different interface, it must account for the change in each world of a distinguishing game, or in the single experiment of a search game.
+
 \begin{remark}[Adaptive openings at a shared public seed]
 \label{rem:opre}
 The \tg{SM-oPRE} challenger verifies one unopened target number and one preimage. This is a falsifiable search game~\cite{Nao03} that avoids the function-dependent baseline in Appendix~\ref{app:dspr}, which lacks an efficient black-box test (we assume \tg{SM-oPRE} directly rather than comparing its hardness formally to \tg{SM-DSPR} plus $3\cdot\tg{TCR}$). Here is a separate classical check with $C_1$ modeled as a random function. Put $D=2^N$. Each user has $F=2^H k 2^a$ valid FORS leaf addresses. Let $d(P)$ count unordered pairs of users with equal seeds. For fixed capped seeds, $q$ direct function queries and any permitted openings, success is at most
@@ -530,6 +535,16 @@ Suppose $\mathcal{A}$ wins in $G_3$ with $(u^*, M^*, \mathrm{sig}^*)$ and $\neg\
 \end{itemize}
 These three final games, including \tg{ITSR}, all sample from the good-seed law. Taking their union bound and telescoping the signed changes in the \emph{averaged} success probabilities gives~\eqref{eq:main_bound}. The absolute values are taken after averaging over private strategy coins, not separately for each deterministic strategy.
 \end{proof}
+
+\paragraph{Applying the bound at a chosen strength.}
+Fix the primitives at one strength and the parameters of Theorem~\ref{thm:main}, including $U$ and the query budgets. Number the reductions in~\eqref{eq:main_bound} $\mathcal R_1,\ldots,\mathcal R_9$. Charging simulation in the same cost model, suppose
+\[
+  \varepsilon_{\mathrm{seed}} + \sum_{i=1}^{9}e_i < p,
+  \qquad
+  \mathrm{cost}(\mathcal A)<C \;\Longrightarrow\;
+  \mathrm{cost}(\mathcal R_i(\mathcal A))< C_i\quad\text{for every }i.
+\]
+A legal forger costing less than $C$ with success at least $p$ then gives, for some $i$, an opponent costing less than $C_i$ with advantage above $e_i$. Otherwise~\eqref{eq:main_bound} puts success below $p$. No inference between strengths is needed.
 
 \begin{corollary}[Conditional classical accounting, $q_s=10^9$]
 \label{cor:concrete}
