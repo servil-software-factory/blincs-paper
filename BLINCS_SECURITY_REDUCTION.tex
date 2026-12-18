@@ -316,6 +316,60 @@ This extends both primitives to tweak zero, outside the twelve structured domain
 
 If $\Piprf(K,M,0)=\Pi_{\mathrm{THF},32}(K,M,0)=\Pimsg(K,M)$ for every key $K$ and $M\in\Ms$, SLINCS-s is exactly $\SLINCS$ restricted to $\Ms$: the same coins give the same signatures, and verification gives the same answers. BLINCS already has this property. At counter zero, with the actual byte length and flags \tg{0x1B}, the first 32 output bytes of its compression function are keyed BLAKE3 on $M$, even for the empty string~\cite[\S\S1--2]{blincs_spec}. Neither the definition nor the wire format of BLINCS changes.
 
+\subsection{Other Signature Budgets and Wider Primitives}
+\label{sec:profiles}
+
+What can we leave out if a key will sign a million messages rather than a billion? In $\SLINCS[128]$ we can remove an entire height-8 layer: 1,024 bytes of Winternitz signature, 128 bytes of authentication path and 118 verification calls. At a thousand signatures we can remove both lower layers. In all three cases we keep the top tree at height~14.
+
+Here are two independent choices for $\SLINCS[128]$ and SLINCS-s-128. The budget determines the tree shape. The primitive binding determines how many secrets we generate together. Fix both choices before key generation. Keep the 16 FORS trees of height~11 per slot, all 64 four-step chains per Winternitz key, the fixed bucket counts, the four-way folds and the message processing of the chosen variant.
+
+\paragraph{One tree rule.}
+For a per-key budget $q$ from 1 to 32 billion, take the least integer $14\le H\le35$ with $q\le q_{\max}(H)$, where
+\[
+ q_{\max}(H)=\begin{cases}
+ \lfloor 10^{3(H-6)/8}\rfloor & 14\le H\le30,\\
+ 10^9\cdot 2^{H-30} & 30<H\le35.
+ \end{cases}
+\]
+The first branch interpolates $(14,10^3)$, $(22,10^6)$ and $(30,10^9)$ in log budget. It removes eight levels per thousandfold drop in budget. The integer test is $q^8\le10^{3(H-6)}$. Above a billion, double the number of slots per doubling of the budget. Use these heights from bottom to top:
+\[
+ [14]\ (H=14),\quad [H-14,14]\ (15\le H\le22),\quad [H-22,8,14]\ (23\le H\le35).
+\]
+
+Read $X$ little-endian, keeping the low 176 bits for the FORS indices as in~\cite[\S3.1]{blincs_spec}. Take the next $H$ bits for $J$ (five bytes starting at offset 22, masked to $H$ bits, when $H>32$). Number the $d$ layers from zero. Starting with $j=J$, use leaf $j\bmod 2^{h_\ell}$ of tree $\lfloor j/2^{h_\ell}\rfloor$ at layer $\ell$, then replace $j$ by that tree number. Layer~0 signs the FORS root; each higher layer signs the root immediately below. Key generation builds layer $d-1$. After the salt and FORS records, each layer contributes 64 chain elements followed by $h_\ell$ siblings. The signature has exactly $32+16(192+64d+H)$ bytes. The 48-byte verifying key contains $P$ and the top root, not the profile.
+
+All field offsets in Table~\ref{tab:domains} stay fixed. The heights above the bottom sum to at most 22, so tree numbers fit in 22 bits. Leaf numbers fit in 14. The limiting field is the FORS node address: $J$ followed by $4+4+11=19$ bits uses all 54 payload bits at $H=35$.
+
+\paragraph{Several generator blocks per call.}
+Keep the 32-byte interface. In domains \tg{0x4} and \tg{0x8} a binding may supply $b\ge1$ whole blocks per underlying call. Within one FORS tree or one Winternitz key, secret $i$ still uses pair $p=\lfloor i/2\rfloor$. Write $p=bg+r$ with $0\le r<b$. Use $g$ in the pair field of the underlying tweak. Return block $r$ of that call (numbered from zero) as the 32-byte result for pair $p$, then take half $i\bmod 2$ as before. Discard any unused tail. Groups never span trees or keys. The other domains are unchanged.
+
+How many blocks? A binding that permits $L_{\rm out}$ output bits can fill $\lfloor L_{\rm out}/256\rfloor$ entries. For a binding that returns a slice of a $W$-bit state, capping $L_{\rm out}$ at $W-128$ leaves at least 128 state bits out of that slice. For example, a Keccak-$f[1600]$ binding with a \href{https://doi.org/10.6028/NIST.FIPS.202}{1,088-bit rate} could fill four entries in one rate block, giving eight secrets at once. The reduction depends on the resulting generator, not the state width.
+
+BLINCS uses only the folded 256 bits of BLAKE3, so $b=1$. Then $g=p$ and $r=0$. With this binding at $q=10^9$ we recover $[8,8,14]$, slot bits $[205{:}176]$ and every original primitive input and output slice. For the same seeds, message and coins, the keys and signatures are byte-for-byte identical to BLINCS. The BLINCS budget stays $10^9$.
+
+\needspace{9\baselineskip}
+\paragraph{What the choices cost.}
+Count one call per group when the signer computes its entries together. Put $w_b=\lceil32/b\rceil$ and $T_b(h)=2^h(w_b+256+21+1)-1$ for a subtree of height $h$. Key generation costs $T_b(14)$. For a short message, verification costs $200+110d+H$ calls. With the full 512\,KiB top cache, before the path check and without caching $\tgu{sk_prf}$, signing costs
+\[
+ 6+16\bigl(\lceil1024/b\rceil+4095\bigr)+5+\sum_{\ell<d-1}T_b(h_\ell)+w_b+167.
+\]
+\begin{center}\small
+\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+\textbf{Budget} & \textbf{Heights} & \textbf{Sig bytes} & \textbf{Verify} & \textbf{Sign} ($b{=}1$) & \textbf{Sign} ($b{=}4$) \\
+\midrule
+1,000 & $[14]$ & 4,352 & 324 & 82,114 & 69,802 \\
+2,000 & $[1,14]$ & 5,392 & 435 & 82,733 & 70,373 \\
+1 million & $[8,14]$ & 5,504 & 442 & 161,473 & 143,017 \\
+100 million & $[6,8,14]$ & 6,624 & 558 & 181,312 & 161,320 \\
+\textbf{1 billion} & $[8,8,14]$ & \textbf{6,656} & \textbf{560} & \textbf{240,832} & 216,232 \\
+2 billion & $[9,8,14]$ & 6,672 & 561 & 320,192 & 289,448 \\
+32 billion & $[13,8,14]$ & 6,736 & 565 & 2,700,992 & 2,485,928 \\
+\bottomrule
+\end{tabular*}
+\end{center}
+Above a billion each extra level costs 16 signature bytes and one verification call, but doubles the number of leaves the signer rebuilds at the bottom. The verifier never calls the secret generator, so its work is independent of $b$. These are call counts, not timings. Corollary~\ref{cor:profiles} gives the reduction for these profiles; Section~\ref{sec:profilecoverage} checks the budget rule.
+
 \section{Standard-Model Multi-User EUF-CMA Security}
 \label{sec:main}
 
@@ -610,6 +664,29 @@ In Step~1 of the proof of Theorem~\ref{thm:main}, $\mathcal B_2$ replaces the wh
 
 For BLINCS with signing queries restricted to $\Ms$, Corollary~\ref{cor:short} bounds the probability of winning game~(1) \emph{with $M^*\in\Ms$} even under ordinary BLINCS verification. The signing replies coincide, and the two verifiers agree on every message in $\Ms$.
 
+\needspace{10\baselineskip}
+\begin{corollary}[Other budgets and wider generators]
+\label{cor:profiles}
+Fix one profile from Section~\ref{sec:profiles} for all users in Definition~\ref{def:assumptions}, with its slot width and legal addresses. In game~(2), $\mathcal T$ indexes the logical pairs, not the underlying groups. Compare the entire vector of retained blocks, including $\tgu{sk_prf}$, jointly with independent uniform blocks as before. Write $D=2^H$. The bound~\eqref{eq:main_bound} holds, with the substitutions of Corollary~\ref{cor:short} for SLINCS-s-128, using
+\begin{align*}
+ N_{\mathrm W} &= \sum_{\ell=0}^{d-1}2^{H-\sum_{i<\ell}h_i}, &
+ q_{\mathrm{sk}} &= 1+16\cdot1024D+32N_{\mathrm W},\\
+ C_{\mathrm{pub}} &= D\,[16(2048+2047)+5]+277N_{\mathrm W}+D-1, &
+ C_{\mathrm{all}} &= C_{\mathrm{pub}}+q_{\mathrm{sk}}.
+\end{align*}
+Use $U C_{\mathrm{pub}}$ targets for \tg{SM-TCR}, $64U N_{\mathrm W}$ for each chain game and $16\cdot2048UD$ for \tg{SM-oPRE}, with at most $16 Q_s$ openings. Here $q$ selects the profile. Varying the game budgets $q_s,Q_s$ to analyze overruns leaves that profile fixed.
+\end{corollary}
+
+\begin{proof}
+There is one Winternitz key per leaf at each layer and $D-1$ hypertree merges by telescoping. In the real generator each pair maps to a unique (group address, block offset) since $p=bg+r$. In the ideal vector the halves of all tree blocks give independent uniform secrets, independent of the salt subkeys. This gives Step~1 with the same random-access accounting in logical blocks.
+
+A tree and leaf determine the position $j$ at that layer. This identifies a single FORS slot at the bottom and a single lower subtree elsewhere. Inducting upwards gives one honest target for each Winternitz key, independent of its own chain coins. Thus we can register honest trees bottom up before disclosing $P$ in \tg{SM-TCR}. Charge $\BadCol$ before replacing chains and retain its absence in each hybrid test. Recompute targets from the lower layers of that hybrid. The resampling argument of Step~3 still applies, with three replacements because the chains still have four steps.
+
+Descend from the matching top root as in Step~4. At each layer, equality of the roots in the absence of $\BadCol$ forces matching paths and endpoints. A changed target gives a chain preimage by the antichain argument. Otherwise the targets agree, so the next roots match. If no target changes, the same FORS opening, target-subset and replay cases apply. With one layer the descent starts and ends at the key signing the FORS root.
+\end{proof}
+
+Computing the full vector together takes $1+16D\lceil1024/b\rceil+N_{\mathrm W}\lceil32/b\rceil$ underlying calls per user. The proof counts logical blocks instead. At $U=10^{15}$ the full-tree simulation count $U C_{\mathrm{all}}$ rises from $2^{96.16}$ at one billion to $2^{101.16}$ at 32 billion, leaving 26.8 rather than 31.8 bits below $2^{128}$ for setup. This extension is proved on paper. The machine-checked byte games of Section~\ref{sec:mech} retain $[8,8,14]$.
+
 \section{Exact Binomial and Multi-User FORS / \tg{ITSR} Analysis}
 \label{sec:fors}
 
@@ -705,6 +782,19 @@ At $q_s=10^9$ the salt charge per direct query is $\bar m\,2^{-226.10}$ approxim
 
 \paragraph{Reproducing the numbers.}
 Let $B=2^H$, $s=2^a$, $z=(R+1)/R$ for an integer $R>0$, and set $\lambda=s^k\ln z$. Then the clipped exponential moment is $M=\mathbb E[z^{\min(O,r_0,s)^k}]$. HOL~Light proves~\eqref{eq:mu_na} for all positive $\lambda$. Lean uses the discrete supporting line $y\le T-R+Rz^{y-T}$ for integer $y\ge0$ and $T\ge R$. Taking $T$ with $z^T\ge U M^B$ bounds the clipped contribution by $T/(B s^k)$ in both formulations. The separate \href{https://github.com/servil-software-factory/blincs-paper/blob/\pinnedsha/check_fors_bounds.py}{\tgu{check_fors_bounds.py}} records $R$ and $r_0$ for each column. It encloses the finite Binomial recurrence with outward-rounded integer arithmetic on a $2^{-640}$ grid, bounds the omitted mass after 512 terms, and checks the logarithm intervals by powering. Table~\ref{tab:fors} reports decimal entries rounded to nearest.
+
+\subsection{Coverage at Other Budget Ceilings}
+\label{sec:profilecoverage}
+
+Why remove eight levels rather than ten per thousandfold budget decrease? A busy slot weighs more in a smaller tree. We therefore lower the mean load too: from 0.931 signatures per slot at a billion to 0.238 at a million. To check the rule in Section~\ref{sec:profiles}, use Theorem~\ref{thm:fors}'s argument with $2^H$ slots: each throw still selects one uniform slot, and the same negative-association proof and adaptive coupling~\eqref{eq:itsr} apply. The generator width does not enter this idealized calculation.
+
+For $U=10^{15}$ and every integer $14\le H\le35$, the worst-user bound $p_{\mathrm{NA}}$ at $q_s=q_{\max}(H)$ is below $2^{-133}$. At ten and one hundred times each ceiling it is below $2^{-112}$ and $2^{-69}$, respectively. For fixed $H$, shorter signing histories fit in prefixes of the same full arrays and can only have fewer openings. The ceiling bounds therefore suffice throughout each tier. These are per-trial coverage bounds under idealized message hashing, not signature security levels.
+
+To reproduce the bounds, use the integer enclosures above with $B=2^H$ and $(k,a)=(16,11)$. For $H=30$ keep the witnesses $(r_0,R)$ for Table~\ref{tab:fors} at $1\times,10\times,100\times$, respectively:
+\[
+ (23,183587\cdot10^{15}),\qquad(56,261822\cdot10^{21}),\qquad(215,109870\cdot10^{31}).
+\]
+For all other heights take the first $c\ge1$ for which subtracting the lower Binomial masses for $r=0,\ldots,c$ from one gives at most $1/(UB)$. Set $r_0=c$ and $R=\lceil c^{16}/32\rceil$. With these witnesses the smallest values of $-\log_2 p_{\mathrm{NA}}$ over the 22 heights are 133.21, 112.38 and 69.65 bits, rounded to nearest, at $H=30,30,31$, respectively.
 
 \section{Formal Verification in Lean~4 and HOL~Light}
 \label{sec:mech}
