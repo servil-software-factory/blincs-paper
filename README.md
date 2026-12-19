@@ -10,7 +10,8 @@
 - [BLINCS Specification](BLINCS_SPEC.pdf) · [LaTeX](BLINCS_SPEC.tex) · [KATs](blincs_v2_kat.json)
 - [SLINCS: Stateless Digital Signatures from Symmetric Primitives](BLINCS_SECURITY_REDUCTION.pdf) · [LaTeX](BLINCS_SECURITY_REDUCTION.tex) · [Lean 4 & HOL Light proofs](lean/README.md)
 - [BLINCS in Context: Post-Quantum Signature Trade-Offs](BLINCS_COMPARISON.pdf) · [LaTeX](BLINCS_COMPARISON.tex)
-- [BLINCS White-Box Cryptanalysis](https://github.com/devonjonte/blincs-paper/blob/e51e378/BLINCS_WHITEBOX.pdf) · [Primitive Headroom Chart](https://servil-software-factory.github.io/blincs-paper/margins.html)
+- [BLINCS White-Box Cryptanalysis](https://devonjonte.github.io/blincs-paper/BLINCS_WHITEBOX.pdf) ([PR #119](https://github.com/servil-software-factory/blincs-paper/pull/119)) · [Primitive Headroom Chart](https://servil-software-factory.github.io/blincs-paper/margins.html)
+- [Thirteen-Family SLINCS-Sufficiency Frontier (`W1`–`W3`)](https://devonjonte.github.io/blincs-paper/slincs-sufficiency.html) · [Exact Algebraic Structure at the Symmetric Frontier (PDF)](https://devonjonte.github.io/blincs-paper/SYMMETRIC_FRONTIER_CRYPTO.pdf) · [`hash-collision-frontier` Toolkit](https://github.com/devonjonte/hash-collision-frontier)
 
 ## Reproduce the checks
 
