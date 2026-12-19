@@ -15,7 +15,7 @@
 
 \blincstitle{SLINCS and BLINCS: Design Rationale and Scope}%
   {Architectural Motivation, Security Engineering, Priority Hierarchy, and Non-Goals}%
-  {Zooko Wilcox (Shielded Labs) with extensive use of AI \textperiodcentered{} 11 December 2026\footnotemark}
+  {Zooko Wilcox (Shielded Labs) with extensive use of AI \textperiodcentered{} 18 December 2026\footnotemark}
 \footnotetext{Companion to the \emph{BLINCS Specification}~\cite{blincs_spec}, \emph{SLINCS: Stateless Digital Signatures from Symmetric Primitives} (security reductions)~\cite{blincs_sec}, the \emph{BLINCS White-Box Cryptanalysis}~\cite{blincs_whitebox}, and \emph{BLINCS in Context}~\cite{blincs_comp}; pinned commits appear in the references.}
 
 \begin{blincsabstract}[Abstract]
@@ -82,7 +82,62 @@ The 2026 work on Classic McEliece illustrates how much the answer depends on the
 
 For symmetric primitives the attack model matters just as much. AES-256 has a related-key attack costing about $2^{99.5}$ with four related keys~\cite{biryukov2009aes256}. That does not make it weaker than AES-128 for a single independent key: the single-key biclique costs are about $2^{254.4}$ and $2^{126.1}$ respectively~\cite{bogdanov2011biclique}. Wider keys raise the cost of generic search, but changing the design to accommodate them can expose different structure.
 
+Matched reduced-round measurements across Keccak, BLAKE, and SHA-2 show that doubling internal word or lane width from $32$ to $64$\,bits pulls structural margins in both directions~\cite{frontier_width_law}. Holding round topology fixed, wider words reduce the fraction of state bits touched per round by a sparse difference. Across every tested 32-bit versus 64-bit pair at equal round counts, the 64-bit sibling showed weaker resistance to sparse differential-linear and boomerang distinguishers, even at equal digest width (at four rounds, 64-bit \tg{SHA3-256} shows a $129.7\sigma$ masked differential-linear bias where 32-bit \tg{Keccak[800]} stays at noise). Conversely, 64-bit words resisted two structural attacks more strongly: SAT-synthesized SHA-2 modular message-schedule cascades succeeded $12.3\times$ less often per step in \tg{SHA-512} than in \tg{SHA-256} ($0.44\%$ vs.\ $5.38\%$), and a single BLAKE diagonal layer with XOR feed-forward forced minimum linear mask weight $7$ on \tg{BLAKE2b} versus $6$ on \tg{BLAKE3} (Table~\ref{tab:width_law}).
+
+These measurements show wider internal words trading one class of structural resistance for another instead of delivering a uniform gain. Full-round \tg{SHA-512} ($80$ steps) and \tg{BLAKE2b} ($12$ rounds) pair wider words with extra rounds while raising generic collision and preimage bounds. When the round budget or digest size stays fixed, widening words beyond what the security target requires forces larger state or extra rounds just to recover per-round sparse diffusion.
+
+\begin{table}[htbp]
+\centering
+\caption{Bidirectional 32-bit versus 64-bit measurements across Keccak, BLAKE, and SHA-2: matched reduced-round sparse distinguishers (top, where 32-bit resists more per round) alongside two structural reversals (bottom, where 64-bit resists more)~\cite{frontier_width_law}.}
+\label{tab:width_law}
+\scriptsize
+\renewcommand{\arraystretch}{1.04}
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabularx}{\textwidth}{@{}L{1.80cm} L{2.45cm} Y Y L{2.00cm}@{}}
+\toprule
+\bfseries\sffamily Family & \bfseries\sffamily Matched Test & \bfseries\sffamily 32-Bit ($w{=}32$) & \bfseries\sffamily 64-Bit ($w{=}64$) & \bfseries\sffamily Width Effect \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Sparse differential-linear and boomerang distinguishers (64-bit weaker per round)}} \\
+\addlinespace[1.5pt]
+\textbf{Keccak} & 4r masked diff.-linear & \tg{Keccak[800]}: noise & \tg{SHA3-256}: $129.7\sigma$ & $> 5.2$\,b weaker \\
+(256-bit digest) & (2-bit CP-kernel, $2^{25}$) & ($3.5\sigma$, $<2^{-11.17}$) & ($2^{-5.98}$, $\approx 4\text{k}$ q.) & (same digest width) \\
+\addlinespace[1.8pt]
+\textbf{Keccak} & 3r boomerang & \tg{Keccak-f[800]}: & \tg{Keccak-f[1600]}: & $+1.17$\,b weaker \\
+(permutation) & ($N{=}2^{22}$ quartets) & $2^{-10.67}$ (best col.) & $2^{-9.50}$ (best col.) & (best column) \\
+\addlinespace[1.8pt]
+\textbf{BLAKE ARX} & 2.0r fixed-IV diff.-lin. & \tg{BLAKE2s}: $2^{-6.98}$ ($45.9\sigma$) & \tg{BLAKE2b}: $2^{-0.78}$ & $+6.20$\,b (\tg{2s}/\tg{2b}) \\
+(ident.\ \tg{SIGMA}) & ($\Delta m[15]{=}\mathrm{MSB}$) & \tg{BLAKE3}: $2^{-1.57}$ ($690\sigma$) & ($3{,}375\sigma$) & $+0.79$\,b (\tg{B3}/\tg{2b}) \\
+\addlinespace[1.8pt]
+\textbf{BLAKE ARX} & 2.5r folded digest & \tg{BLAKE3}: no bias found & \tg{BLAKE2b}: $124.8\sigma$ unkeyed, & $+0.5$r gap on this \\
+($W_{\mathrm{ff}}{=}4$ mask) & (unkeyed \& std.\ keyed) & ($0/576$, max $4.2\sigma$, $38.6\text{B}$) & $63.2\sigma$ keyed ($8/8$ keys) & distinguisher \\
+\addlinespace[1.8pt]
+\textbf{BLAKE ARX} & 2.5r perm.\ lin.-mask & \tg{BLAKE3}: $19.8\sigma$ & \tg{BLAKE2b}: $1{,}206.4\sigma$ & $+5.93$\,b weaker \\
+(permutation) & (20-bit \tg{LAT}$_w{=}1$, $2^{26}$) & ($2^{-8.69}$) & ($2^{-2.76}$, $\approx 50$ pairs) & (identical mask) \\
+\addlinespace[1.8pt]
+\textbf{BLAKE ARX} & 1.5r / 2.0r boomerang & \tg{BLAKE3}: $2^{-3.25}$ (1.5r); & \tg{BLAKE2b}: $2^{0.00}$ (1.5r); & $+3.25$\,b (1.5r) \\
+(\tg{EBCT}) & ($N{=}2^{24}$ at 2.0r) & $0/2^{24}$ ($<2^{-24}$, 2.0r) & $2^{-13.00}$ (2.0r) & $> 11$\,b (2.0r) \\
+\addlinespace[1.8pt]
+\textbf{BLAKE ARX} & Fixed-IV internal state & \tg{BLAKE3}/\tg{2s}: 2.5r & \tg{BLAKE2b}: \textbf{3.0r} & $+0.5$ extra round \\
+(pre-FF $v_{0..15}$) & (20-bit \tg{LAT}$_w{=}1$, $2^{25}$) & ($2^{-2.90}$, $774\sigma$; 3r noise) & ($2^{-3.55}$, $493.9\sigma$) & (internal state) \\
+\addlinespace[1.8pt]
+\textbf{SHA-2} & Step-26 black-box & \tg{SHA-256}: noise & \tg{SHA-512}: $46.6\sigma$ unm., & $> 7.5$\,b weaker \\
+($W$-free peel) & diff.-lin.\ ($\Delta W[15]$) & ($2.5\sigma$ even filtered) & $480.5\sigma$ ($2^{-2.59}$) filt. & ($+1$ extra step) \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Structural reversals (64-bit stronger)}} \\
+\addlinespace[1.5pt]
+\textbf{SHA-2} & $\sigma_0$ modular cascade & \tg{SHA-256}: $5.38\%$ ($86/1600$); & \tg{SHA-512}: $0.44\%$ ($7/1600$); & $12.3\times$/step stronger \\
+(domino SAT) & ($1{,}600$ pairs; reach) & $33/64$s ($51.6\%$), 23s coll. & $29/80$s ($36.2\%$), 20s coll. & ($p_{64} \approx p_{32}^2$) \\
+\addlinespace[1.8pt]
+\textbf{BLAKE ARX} & 0.5r diag.\ FF linear & \tg{BLAKE3}: $\min W_{\mathrm{ff}} = 6$ & \tg{BLAKE2b}: $\min W_{\mathrm{ff}} = 7$ & $+2$\,b stronger \\
+(SAT exact) & invariance (\tg{Kissat}) & ($\le 5$ UNSAT; $6$ SAT) & ($\le 6$ UNSAT; $7$ SAT) & ($W_{\mathrm{ff}}{=}7$ vs.\ $6$) \\
+\bottomrule
+\end{tabularx}
+\tblnote{Each row compares one specific reduced-round distinguisher or single-layer SAT metric on KAT-verified implementations (scripts, logs, and Lean~4.34.1 proofs archived in~\cite{frontier_width_law}); a ``no bias found'' entry applies strictly to the tested distinguisher, not to all attacks or full collision resistance. Full-round \tg{SHA-512} ($80$ steps vs.\ $64$) and \tg{BLAKE2b} ($12$ rounds vs.\ $7$) add extra rounds and wider digests, so the upper rows isolate \emph{per-round sparse diffusion}. \tg{BLAKE2s} and \tg{BLAKE2b} share the exact RFC~7693 \tg{SIGMA} schedule. On the 2.5r folded-digest distinguisher ($v[i] \oplus v[i{+}8]$), \tg{BLAKE3} reaches $589.1\sigma$ ($2^{-2.80}$) at 2.0r and shows no bias under that distinguisher at 2.5r, while \tg{BLAKE2b} shows bias through 2.5r and no single-bit bias ($0/8{,}192$) at 3.0r. In the bottom rows, the \tg{SHA-256} 23-step and \tg{SHA-512} 20-step $O(1)$ collisions and the all-width 4-step $W$-free peel are checked in Lean~4.34.1~\cite{frontier_width_law}.}
+\end{table}
+
 For BLINCS the practical choice is whether to widen every node. Four 16-byte nodes fit one compression block exactly. Even increasing the width to 18 bytes loses that property. We chose 128-bit nodes, kept 256-bit public seeds to separate users, and concentrated the two formal developments and the white-box analysis on that profile. Section~\ref{sec:siblings} quantifies the cost of wider nodes.
+
+\FloatBarrier
 
 \paragraph{3.\enspace Hypertree geometry ($[8, 8, 14]$) and cascading benefits of $d = 3$.}
 \begin{itemize}[leftmargin=1.6em,itemsep=2pt,topsep=2pt]
@@ -305,6 +360,9 @@ D.~Jonte, \emph{When Trails Align: Exact Signed Linear Hulls, Quasidifferential 
 
 \bibitem{blincs_whitebox}
 D.~Jonte, \emph{White-Box Cryptanalysis, Quantum Cost Modeling, and Whole-System Design Analysis of BLINCS (\tg{v2.2}, Study~V9)}, Dec.\ 2026, \url{https://github.com/devonjonte/blincs-paper/blob/e51e378/BLINCS_WHITEBOX.pdf} (BLAKE3: \tg{94e58415ea6c9ce8f02fa1d77fc38efe1cb280cc6b1b93c9a0e5e722c03b4d44}).
+
+\bibitem{frontier_width_law}
+D.~Jonte, \emph{Cross-Family 32-Bit vs.\ 64-Bit Sparse-Diffusion and Structural-Reversal Measurements with Lean~4 and \tg{drat-trim} Proofs}, Dec.\ 2026, \url{https://github.com/devonjonte/bench-hashes/tree/89c4e481927df0804e0f74011540eee26fab5a04} (branch \tg{data}; issue \href{https://github.com/devonjonte/bench-hashes/issues/7}{\tg{devonjonte/bench-hashes\#7}}).
 
 \bibitem{blincs_comp}
 Zooko Wilcox (Shielded Labs) with extensive use of AI, \emph{BLINCS in Context: Post-Quantum Signature Trade-Offs} (\tg{v2.6}, 7-host \tg{bench-sigs} dataset \tg{2026-12-10-blincs-128} @ \tg{260838c4}), Dec.\ 2026, \url{https://github.com/servil-software-factory/blincs-paper} (\tg{BLINCS\_COMPARISON.pdf}).
