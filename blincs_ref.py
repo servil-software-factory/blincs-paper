@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 Clean-room reference implementation, exact compression counter, and KAT verifier for BLINCS
-(SLINCS-128[BLAKE3], normative revision 2026-12-23):
-  - Keyed BLAKE3 (`keyed_hash`, `thash_block_raw`, `thash_block` with `Mix64* {7, 12}`)
-  - Locked `k = 16, a = 8` `4q` pure 4-ary FORS (4 4-ary levels = 208 B/tree, 3,328 B total)
-  - Table-free WOTS-MT (`w = 5, L = 64`, (23,14,12,9,6), S = 89) + chained 4-lane `WOTS_FOLD` (33 calls)
+(normative revision 2026-12-23):
+  - Pure unmodified stock Keyed BLAKE3 (`keyed_hash`, `thash_block` via XOF `seek(64*t)`, strictly 32 B folded output)
+  - Locked `k = 16, a = 8` pure 4-ary FORS (4 4-ary levels = 208 B/tree, 3,328 B total)
+  - Table-free WOTS-MT (`w = 5, L = 64`, (23,14,12,9,6), S = 89) + 3-level 4-ary `QuadFold64` `WOTS_FOLD` (21 calls)
   - Core default `[9, 10, 14]` (`shape4 = 268a0300`, 32 B master_seed, 52 B VK, 6,960 B sig)
-  - Optional Annex A (`shape4` budgets), Annex B (`Epoch-Pinned [19, 14]`), Annex C (`AuditKey`)
+  - Optional Appendix A (`shape4` budgets), Appendix B (`Epoch-Pinned [19, 14]`), Appendix C (`AuditKey`)
 """
 
 from __future__ import annotations
@@ -148,41 +148,10 @@ def keyed_hash(key32: bytes, msg: bytes) -> bytes:
     return _blake3_tree(struct.unpack("<8I", key32), msg, KEYED_HASH)
 
 
-def _rotl128_bytes(lane: bytes, s: int) -> bytes:
-    s %= 16
-    return lane if s == 0 else lane[16 - s :] + lane[: 16 - s]
-
-
-def _xor16(*lanes: bytes) -> bytes:
-    out = bytearray(lanes[0])
-    for ln in lanes[1:]:
-        for i in range(16):
-            out[i] ^= ln[i]
-    return bytes(out)
-
-
-def mix64_star(blk64: bytes) -> bytes:
-    if len(blk64) != 64:
-        raise ValueError("blk64 must be 64 bytes")
-    c0, c1, c2, c3 = blk64[0:16], blk64[16:32], blk64[32:48], blk64[48:64]
-    a2 = _xor16(c2, c0, _rotl128_bytes(c1, 4), _rotl128_bytes(c1, 1))
-    a3 = _xor16(c3, _rotl128_bytes(c0, 8), c1)
-    a0 = _xor16(
-        c0,
-        _rotl128_bytes(a2, 6), _rotl128_bytes(a2, 13), _rotl128_bytes(a2, 15),
-        _rotl128_bytes(a3, 7), _rotl128_bytes(a3, 11), _rotl128_bytes(a3, 15),
-    )
-    a1 = _xor16(
-        c1,
-        _rotl128_bytes(a2, 7), _rotl128_bytes(a2, 12),
-        _rotl128_bytes(a3, 1), _rotl128_bytes(a3, 5), _rotl128_bytes(a3, 10),
-    )
-    return a0 + a1 + a2 + a3
-
-
-def thash_block_raw(key32: bytes, data: bytes, tweak: int, out_len: int) -> bytes:
-    if len(key32) != 32 or len(data) > 64 or not (0 <= tweak < (1 << 58)) or out_len not in (16, 32):
-        raise ValueError("invalid thash_block_raw arguments")
+def thash_block(key32: bytes, data: bytes, tweak: int, out_len: int) -> bytes:
+    """Pure unmodified stock BLAKE3 XOF block: keyed_xof(key32, data).seek(64*tweak)[0..out_len] (m in {16, 32})."""
+    if len(key32) != 32 or len(data) > 64 or not ((1 << 54) <= tweak < (1 << 58)) or out_len not in (16, 32):
+        raise ValueError("invalid thash_block arguments")
     key_words = struct.unpack("<8I", key32)
     blk = data + b"\x00" * (64 - len(data))
     out = blake3_compress_words(
@@ -190,14 +159,8 @@ def thash_block_raw(key32: bytes, data: bytes, tweak: int, out_len: int) -> byte
     )
     return struct.pack("<8I", *out)[:out_len]
 
-
-def thash_block(key32: bytes, data: bytes, tweak: int, out_len: int) -> bytes:
-    if len(data) > 64:
-        raise ValueError("thash_block data > 64 bytes")
-    return thash_block_raw(key32, mix64_star(data + b"\x00" * (64 - len(data))), tweak, out_len)
-
 # ---------------------------------------------------------------------------
-# 3. Shape4 (hypertree geometry; a = 8, 4q locked) & 58-bit tweaks
+# 2. Shape4 (hypertree geometry; a = 8, 4-ary FORS locked) & 58-bit tweaks
 # ---------------------------------------------------------------------------
 
 FORS_K = 16
@@ -361,22 +324,22 @@ def quad_fold16(P: bytes, roots: Sequence[bytes], J: int) -> bytes:
 
 
 def wots_fold(P: bytes, ys: Sequence[bytes], l: int, pos: int) -> bytes:
-    """Chained 4-lane WOTS_FOLD: 4 parallel lanes x 8 steps (2 endpoints + acc) + 1 tip fold (33 calls)."""
-    tips: List[bytes] = []
-    for p in range(4):
-        acc = b"\x00" * 16
-        base = 16 * p
-        for s in range(8):
-            blk = ys[base + 2 * s] + ys[base + 2 * s + 1] + acc
-            acc = thash_block(P, blk, t_wots_fold(l, pos, 8 * p + s), 16)
-        tips.append(acc)
-    return thash_block(P, b"".join(tips), t_wots_fold(l, pos, 32), 16)
+    """3-level 4-ary QuadFold WOTS_FOLD: 64 -> 16 (st=0..15) -> 4 (st=16..19) -> 1 (st=20) (21 calls)."""
+    a = [
+        thash_block(P, b"".join(ys[4 * q : 4 * q + 4]), t_wots_fold(l, pos, q), 16)
+        for q in range(16)
+    ]
+    b = [
+        thash_block(P, b"".join(a[4 * r : 4 * r + 4]), t_wots_fold(l, pos, 16 + r), 16)
+        for r in range(4)
+    ]
+    return thash_block(P, b"".join(b), t_wots_fold(l, pos, 20), 16)
 
 
 def wots_pk(sk_tree: bytes, P: bytes, l: int, pos: int) -> bytes:
     ys: List[bytes] = []
     for pair in range(32):
-        q = thash_block_raw(sk_tree, b"", t_wots_prf(l, pos, pair), 32)
+        q = thash_block(sk_tree, b"", t_wots_prf(l, pos, pair), 32)
         for r in range(2):
             c = 2 * pair + r
             x = q[16 * r : 16 * (r + 1)]
@@ -390,7 +353,7 @@ def wots_sign(sk_tree: bytes, P: bytes, dig16: bytes, l: int, pos: int) -> bytes
     v = wots_mt_unrank(dig16)
     sig_parts: List[bytes] = []
     for pair in range(32):
-        q = thash_block_raw(sk_tree, b"", t_wots_prf(l, pos, pair), 32)
+        q = thash_block(sk_tree, b"", t_wots_prf(l, pos, pair), 32)
         for r in range(2):
             c = 2 * pair + r
             x = q[16 * r : 16 * (r + 1)]
@@ -408,7 +371,7 @@ def wots_sign_capture(
     sig_parts: List[bytes] = []
     ys: List[bytes] = []
     for pair in range(32):
-        q = thash_block_raw(sk_tree, b"", t_wots_prf(l, pos, pair), 32)
+        q = thash_block(sk_tree, b"", t_wots_prf(l, pos, pair), 32)
         for r in range(2):
             c = 2 * pair + r
             x = q[16 * r : 16 * (r + 1)]
@@ -562,7 +525,7 @@ def _auth_path(levels: List[List[bytes]], idx: int) -> bytes:
 def _fors_sign_tree(sk_tree: bytes, P: bytes, J: int, i: int, target: int) -> Tuple[bytes, bytes]:
     secrets: List[bytes] = []
     for pair in range(FORS_LEAVES // 2):
-        q = thash_block_raw(sk_tree, b"", t_fors_prf(J, i, pair), 32)
+        q = thash_block(sk_tree, b"", t_fors_prf(J, i, pair), 32)
         secrets.append(q[0:16])
         secrets.append(q[16:32])
     leaves = [thash_block(P, secrets[g], t_fors_leaf(J, i, g), 16) for g in range(FORS_LEAVES)]
@@ -962,26 +925,9 @@ def verify_kat_file(kat_path: str) -> None:
     """Verify every KAT, compression count, cache cutoff, C3 abort, and 102 negatives."""
     with open(kat_path, "r", encoding="utf-8") as fh:
         kat = json.load(fh)
-    _require(kat["suite"] == "SLINCS-128[BLAKE3]" and kat["revision"] == "2026-12-23", "suite/revision mismatch")
+    _require(kat["suite"] == "BLINCS" and kat["revision"] == "2026-12-23", "suite/revision mismatch")
 
-    # 1. Mix64* KATs (3)
-    expected_mix_inputs = {
-        "sequential_00_3f": bytes(range(64)),
-        "unpatterned_sha256": hashlib.sha256(b"blincs-mix64star-0").digest() + hashlib.sha256(b"blincs-mix64star-1").digest(),
-        "padded_16B": bytes(range(0x10, 0x20)) + bytes(48),
-    }
-    _require(len(kat["mix64_star_kats"]) == 3, "expected 3 Mix64* KATs")
-    seen_mix = set()
-    for m in kat["mix64_star_kats"]:
-        _require(m["name"] in expected_mix_inputs, f"unexpected Mix64* KAT {m['name']}")
-        seen_mix.add(m["name"])
-        inp64 = bytes.fromhex(m["in64"])
-        _require(inp64 == expected_mix_inputs[m["name"]], f"Mix64* input mismatch on {m['name']}")
-        got = mix64_star(inp64).hex()
-        _require(got == m["out64"], f"Mix64* mismatch on {m['name']}")
-    _require(seen_mix == set(expected_mix_inputs), "missing Mix64* KATs")
-
-    # 2. Domain KATs (20) — recompute every structured tweak from constructors
+    # 1. Domain KATs (20) — recompute every structured tweak from constructors
     k_dom = bytes(range(32))
     k_msg = bytes(range(0x80, 0xA0))
     m3 = bytes([0x00, 0x80, 0xFF])
@@ -998,8 +944,8 @@ def verify_kat_file(kat_path: str) -> None:
     expected_tweaks = {
         "WOTS_CHAIN": t_wots_chain(1, (1000 << 8) | 123, 42, 2),
         "WOTS_PRF": t_wots_prf(1, (1000 << 8) | 123, 23),
-        "WOTS_FOLD (lane)": t_wots_fold(1, (1000 << 8) | 123, 8 * 2 + 3),
-        "WOTS_FOLD (tip)": t_wots_fold(1, (1000 << 8) | 123, 32),
+        "WOTS_FOLD (quad)": t_wots_fold(1, (1000 << 8) | 123, 5),
+        "WOTS_FOLD (tip)": t_wots_fold(1, (1000 << 8) | 123, 20),
         "FORS_FOLD": t_fors_fold(0x12345678, 2),
         "HT_NODE": t_ht_node(2, 0, 14, 4, 500),
         "0x1:0 H_MSG_X": t_kdf(0x1, 0),
@@ -1008,8 +954,8 @@ def verify_kat_file(kat_path: str) -> None:
         "0xC:0 K_MSG": t_kdf(0xC, 0),
         "0xE:0 SK_PRF": t_kdf(0xE, 0),
         "0xE:1 SK_TREE": t_kdf(0xE, 1),
-        "0xE:2 AK (Annex C)": t_kdf(0xE, 2),
-        "0xE:3 AK_MASK (Annex C)": t_kdf(0xE, 3),
+        "0xE:2 AK (Appendix C)": t_kdf(0xE, 2),
+        "0xE:3 AK_MASK (Appendix C)": t_kdf(0xE, 3),
         "0xE:4 PK_SEED": t_kdf(0xE, 4),
         "FORS_PRF": t_fors_prf(0x12345678, 5, 99),
         "FORS_LEAF": t_fors_leaf(0x12345678, 5, 200),
@@ -1020,20 +966,21 @@ def verify_kat_file(kat_path: str) -> None:
     for d in kat["domain_kats"]:
         seen_dom.add(d["name"])
         if d["name"] == "raw H_SALT":
+            _require(d["in_len"] == 3 and d["out_len"] == 32 and d["tweak_hex"] == "0", "raw H_SALT metadata")
             got = keyed_hash(k_dom, m3).hex()
         elif d["name"] == "raw H_MSG":
+            _require(d["in_len"] == 3 and d["out_len"] == 32 and d["tweak_hex"] == "0", "raw H_MSG metadata")
             got = keyed_hash(k_msg, m3).hex()
         else:
             _require(d["name"] in expected_tweaks, f"unexpected domain KAT {d['name']}")
             t_exp = expected_tweaks[d["name"]]
             _require(int(d["tweak_hex"], 16) == t_exp, f"tweak constructor mismatch on {d['name']}")
             inp = in_map[d["in_len"]]
-            fn = thash_block if d["mixed"] else thash_block_raw
-            got = fn(k_dom, inp, t_exp, d["out_len"]).hex()
+            got = thash_block(k_dom, inp, t_exp, d["out_len"]).hex()
         _require(got == d["out_hex"], f"Domain KAT mismatch on {d['name']}")
     _require(seen_dom == set(expected_tweaks) | {"raw H_SALT", "raw H_MSG"}, "missing domain KATs")
 
-    # 3. Chunk-boundary KATs (5 exact lengths)
+    # 2. Chunk-boundary KATs (5 exact lengths)
     _require([ck["len"] for ck in kat["chunk_kats"]] == [0, 64, 65, 1024, 1025], "unexpected chunk KAT lengths")
     for ck in kat["chunk_kats"]:
         msg_c = bytes(i % 251 for i in range(ck["len"]))
@@ -1042,12 +989,12 @@ def verify_kat_file(kat_path: str) -> None:
         _require(get_comp_count() == ck["c_M"], f"Chunk count mismatch len={ck['len']}")
         _require(got == ck["out_hex"], f"Chunk KAT mismatch len={ck['len']}")
 
-    # 4. WOTS-MT CNS KAT
+    # 3. WOTS-MT CNS KAT
     cns = kat["wots_mt_cns_kat"]
     _require(cns["in_hex"] == "00112233445566778899aabbccddeeff", "unexpected CNS KAT input")
     _require(wots_mt_unrank(bytes.fromhex(cns["in_hex"])) == cns["digits"], "WOTS-MT CNS KAT mismatch")
 
-    # 5. Core KeyGen + 3 E2E vectors + compression counts + 4 cache cutoffs + C3 abort + 102 negatives
+    # 4. Core KeyGen + 3 E2E vectors + compression counts + 4 cache cutoffs + C3 abort + 102 negatives
     sh = kat["core_shared"]
     ms = bytes.fromhex(sh["master_seed"])
     P, sk_tree, sk_prf = derive_shape_keys(ms, CORE_SHAPE)
@@ -1070,10 +1017,10 @@ def verify_kat_file(kat_path: str) -> None:
     _require([v["name"] for v in kat["core_e2e_kats"]] == ["vec0_empty", "vec1_ctx", "vec2_1025B"],
              "unexpected Core E2E vector manifest")
     neg_total = 0
-    saw_bit32_J = False
     for vec in kat["core_e2e_kats"]:
         ctx = vec["ctx_ascii"].encode("ascii")
         msg = msgs[vec["name"]]
+        _require(len(msg) == vec["msg_len"], f"{vec['name']} msg_len mismatch")
         opt = bytes.fromhex(vec["opt_rand"])
         reset_comp_count()
         sig, ctr, tr = sign_with_trace(
@@ -1099,13 +1046,11 @@ def verify_kat_file(kat_path: str) -> None:
         _require(get_comp_count() == vec["verify_comps"], f"{vec['name']} Verify count mismatch")
         for k in ("k_in", "d_salt", "out32", "R", "k_msg", "D", "X", "J", "x", "fors_root_0", "vals"):
             _require(tr[k] == vec[k], f"{vec['name']} mismatch on {k}")
-        if tr["J"] >= (1 << 32):
-            saw_bit32_J = True
+        _require(tr["J"] >= (1 << 32), f"{vec['name']} expected J >= 2^32 (bit 32 set)")
         _require(blake3_hash(sig).hex() == vec["sig_blake3"], f"{vec['name']} BLAKE3 mismatch")
         _require(hashlib.sha256(sig).hexdigest() == vec["sig_sha256"], f"{vec['name']} SHA-256 mismatch")
         neg_total += _run_negative_suite(vk, ctx, msg, sig)
     _require(neg_total == 102, f"expected 102 negatives, ran {neg_total}")
-    _require(saw_bit32_J, "no Core E2E vector exercised bit 32 of J (J >= 2^32)")
 
     # All 4 pruned cache cutoffs on vec0 + C3 corrupted-sibling abort check
     opt0 = bytes.fromhex(kat["core_e2e_kats"][0]["opt_rand"])
@@ -1132,7 +1077,7 @@ def verify_kat_file(kat_path: str) -> None:
         c3_aborted = True
     _require(c3_aborted, "C3 failed to abort on corrupted sibling")
 
-    # 6. Appendix A-C KATs (exact 7-vector manifest: mode, heights, epoch presence, audit presence)
+    # 5. Appendix A-C KATs (exact 7-vector manifest: mode, heights, epoch presence, audit presence)
     expected_annex = {
         "annexA_utxo_h8":        ("full",  [8],            False, False),
         "annexA_r1cs_7_14":      ("full",  [7, 14],        False, False),
@@ -1164,14 +1109,16 @@ def verify_kat_file(kat_path: str) -> None:
             _, _, out32 = hedged_prf(sk_prf_a, opt1, b"\x00" * 8 + ctx_frame(ctx_a, msg1))
             r0 = struct.unpack("<I", out32[28:32])[0]
             _, d32 = h_msg_prepare(P_a, vk_a[32:48], sh_a, out32[:28], ctx_a, msg1)
-            ctr = 0
-            while True:
+            max_tries = min(1 << (sh_a.heights[1] + 8), (1 << 32) - 1)
+            found = False
+            for ctr in range(max_tries):
                 r32 = out32[:28] + struct.pack("<I", r0 ^ ctr)
                 x32 = h_msg_finalize(P_a, d32, r32)
                 _, J = parse_digest(sh_a, x32)
                 if (J >> sh_a.heights[0]) == av["active_epoch"]:
+                    found = True
                     break
-                ctr += 1
+            _require(found, f"{av['name']} exceeded max_tries={max_tries}")
             _require(ctr == av["grind_ctr"] and r32.hex() == av["R_hex"] and x32.hex() == av["X_hex"] and J == av["J"],
                      f"Epoch grind mismatch on {av['name']}")
             _require(J >= (1 << 32), f"{av['name']} expected J >= 2^32")
@@ -1206,7 +1153,7 @@ def verify_kat_file(kat_path: str) -> None:
             _require(classify_audit((dev, cnt), dev + 1, 0) == "otherDevice", "audit otherDevice")
             _require(classify_audit(None, 0, 0) == "invalidDevice", "audit invalidDevice")
 
-    # 7. Reject shapes (exact 6 normative encodings)
+    # 6. Reject shapes (exact 6 normative encodings)
     expected_rejects = {"268a0304", "1c000000", "51150000", "01080000", "a4000000", "20080000"}
     _require({rs["shape4_hex"] for rs in kat["reject_shapes"]} == expected_rejects and len(kat["reject_shapes"]) == 6,
              "unexpected reject_shapes manifest")
@@ -1220,8 +1167,8 @@ def verify_kat_file(kat_path: str) -> None:
 
     print(
         f"PASS blincs_ref.py --verify-kat {kat_path}: "
-        f"3 Mix64*, 20 domains, 5 chunks, CNS, 3 Core E2E (+4 caches, C3 abort), "
-        f"7 Annex A-C, 6 reject shapes, {neg_total} negatives"
+        f"20 domains, 5 chunks, CNS, 3 Core E2E (+4 caches, C3 abort), "
+        f"7 Appendix A-C, 6 reject shapes, {neg_total} negatives"
     )
 
 

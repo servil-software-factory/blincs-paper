@@ -340,26 +340,27 @@ def signCorePreC3 (hMin : Nat) : Nat :=
 theorem exact_20261223_compression_counts :
     fors4qVerifyComps = 85 ∧
     fors4qSignComps   = 7509 ∧
-    wotsPkComps       = 321 ∧
-    wotsVerifyComps   = 122 ∧
-    keyGenComps 14    = 5275650 ∧
-    keyGenComps 8     = 82434 ∧
-    verifyCoreComps 3 33  = 484 ∧
-    verifyShortComps 3 33 = 487 ∧
-    verifyCoreComps 2 33  = 362 ∧
-    verifyShortComps 2 33 = 365 ∧
-    verifyShortComps 1 8  = 218 ∧
-    verifyShortComps 1 14 = 224 ∧
-    verifyShortComps 2 21 = 353 ∧
-    verifyShortComps 4 40 = 616 ∧
-    signCorePreC3 0  = 502304 ∧
-    signCorePreC3 1  = 502748 ∧
-    signCorePreC3 5  = 512408 ∧
-    signCorePreC3 7  = 543320 ∧
-    signCorePreC3 14 = 5777752 ∧
-    htTreeComps 19   = 168820735 ∧
+    wotsPkComps       = 309 ∧
+    wotsVerifyComps   = 110 ∧
+    keyGenComps 14    = 5079042 ∧
+    keyGenComps 8     = 79362 ∧
+    verifyCoreComps 3 33  = 448 ∧
+    verifyShortComps 3 33 = 451 ∧
+    verifyCoreComps 2 33  = 338 ∧
+    verifyShortComps 2 33 = 341 ∧
+    verifyShortComps 1 8  = 206 ∧
+    verifyShortComps 1 14 = 212 ∧
+    verifyShortComps 2 21 = 329 ∧
+    verifyShortComps 4 40 = 568 ∧
+    signCorePreC3 0  = 483872 ∧
+    signCorePreC3 1  = 484292 ∧
+    signCorePreC3 5  = 493592 ∧
+    signCorePreC3 7  = 523352 ∧
+    signCorePreC3 14 = 5562712 ∧
+    htTreeComps 19   = 162529279 ∧
     (3 + 3 + fors4qSignComps + wotsSignOnlyComps + wotsSignOnlyComps = 7913) ∧
-    (7913 + 33 = 7946) := by
+    (7913 + 33 = 7946) ∧
+    (7913 + 2 * (wotsPkComps + 1) = 8533) := by
   decide
 
 end Blincs20261223.Fors4q

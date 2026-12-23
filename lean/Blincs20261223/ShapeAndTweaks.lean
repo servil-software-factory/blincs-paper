@@ -427,7 +427,7 @@ theorem tWotsPrf_injective {l1 pos1 p1 l2 pos2 p2 : Nat}
   unfold tWotsPrf at h; omega
 
 /-- `tWotsFold` is injective across the entire 6-bit `st < 64` space
-    (covering full 6-bit `st < 64`, including chained 33-call `WOTS_FOLD` `st < 33`). -/
+    (covering full 6-bit `st < 64`, including 21-call `QuadFold64` `WOTS_FOLD` `st < 21`). -/
 theorem tWotsFold_injective {l1 pos1 st1 l2 pos2 st2 : Nat}
     (hp1 : pos1 < 2 ^ 40) (hs1 : st1 < 64)
     (hp2 : pos2 < 2 ^ 40) (hs2 : st2 < 64)
@@ -524,8 +524,8 @@ theorem tForsNode_injective {J1 i1 h1 u1 J2 i2 h2 u2 : Nat}
 theorem table9_all_18_domain_kats :
     tWotsChain 1 (1000 * 256 + 123) 42 2 = 0x042000007d0f6aa ∧
     tWotsPrf   1 (1000 * 256 + 123) 23   = 0x04a000001f43d97 ∧
-    tWotsFold  1 (1000 * 256 + 123) 19   = 0x052000000fa1ed3 ∧
-    tWotsFold  1 (1000 * 256 + 123) 32   = 0x052000000fa1ee0 ∧
+    tWotsFold  1 (1000 * 256 + 123) 5    = 0x052000000fa1ec5 ∧
+    tWotsFold  1 (1000 * 256 + 123) 20   = 0x052000000fa1ed4 ∧
     tForsFold  0x12345678 2              = 0x058000123456782 ∧
     tHtNode    2 0 14 4 500              = 0x0600200000005f4 ∧
     tKdf 0x1 0 = 0x068800000000000 ∧

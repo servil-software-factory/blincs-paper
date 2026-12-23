@@ -1,5 +1,5 @@
-// Independent clean-room C++17 reference & KAT cross-checker for BLINCS
-// (`SLINCS-128[BLAKE3]`, rev 2026-12-23). Cross-checked byte-for-byte against `blincs_ref.py` & `b3sum`.
+// Independent clean-room C++17 reference implementation and self-test driver for BLINCS
+// (normative revision 2026-12-23, pure unmodified stock BLAKE3 + 21-call QuadFold64).
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -7,6 +7,7 @@
 #include <cstring>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -145,35 +146,6 @@ static Key32 keyed_hash(const Key32& key, const uint8_t* msg, size_t len) {
     std::abort();
 }
 
-// Mix64*: byte-aligned GL(2, F_2) unit-det 16-XOR 64-byte bijection
-static inline void rotl128_bytes(const uint8_t in[16], int s, uint8_t out[16]) {
-    s &= 15;
-    for (int j = 0; j < 16; ++j) out[j] = in[(j - s) & 15];
-}
-static inline void xor_into(uint8_t dst[16], const uint8_t src[16]) {
-    for (int j = 0; j < 16; ++j) dst[j] ^= src[j];
-}
-
-static void mix64_star(const uint8_t in[64], uint8_t out[64]) {
-    const uint8_t *c0 = in, *c1 = in + 16, *c2 = in + 32, *c3 = in + 48;
-    uint8_t a0[16], a1[16], a2[16], a3[16], tmp[16];
-    memcpy(a2, c2, 16); xor_into(a2, c0);
-    rotl128_bytes(c1, 4, tmp); xor_into(a2, tmp);
-    rotl128_bytes(c1, 1, tmp); xor_into(a2, tmp);
-
-    memcpy(a3, c3, 16); rotl128_bytes(c0, 8, tmp); xor_into(a3, tmp); xor_into(a3, c1);
-
-    memcpy(a0, c0, 16);
-    for (int s : {6, 13, 15}) { rotl128_bytes(a2, s, tmp); xor_into(a0, tmp); }
-    for (int s : {7, 11, 15}) { rotl128_bytes(a3, s, tmp); xor_into(a0, tmp); }
-
-    memcpy(a1, c1, 16);
-    for (int s : {7, 12})     { rotl128_bytes(a2, s, tmp); xor_into(a1, tmp); }
-    for (int s : {1, 5, 10})  { rotl128_bytes(a3, s, tmp); xor_into(a1, tmp); }
-
-    memcpy(out, a0, 16); memcpy(out + 16, a1, 16); memcpy(out + 32, a2, 16); memcpy(out + 48, a3, 16);
-}
-
 static Key32 blake3_hash_unkeyed(const uint8_t* msg, size_t len) {
     uint32_t kw[8];
     for (int i = 0; i < 8; ++i) kw[i] = IV[i];
@@ -239,8 +211,9 @@ static bool ct_eq16(const uint8_t* a, const uint8_t* b) {
     return diff == 0;
 }
 
-static Key32 thash_block_raw32(const Key32& key, const uint8_t* data, size_t len, uint64_t tweak) {
-    if (len > 64 || tweak >= (1ULL << 58)) throw std::invalid_argument("invalid thash_block_raw32");
+static Key32 thash_block32(const Key32& key, const uint8_t* data, size_t len, uint64_t tweak) {
+    if (len > 64 || tweak < (1ULL << 54) || tweak >= (1ULL << 58))
+        throw std::invalid_argument("invalid thash_block32");
     uint32_t kw[8], out[8];
     for (int i = 0; i < 8; ++i) kw[i] = load_le32(key.data() + 4 * i);
     uint8_t blk[64] = {0};
@@ -251,14 +224,6 @@ static Key32 thash_block_raw32(const Key32& key, const uint8_t* data, size_t len
     return res;
 }
 
-static Key32 thash_block32(const Key32& key, const uint8_t* data, size_t len, uint64_t tweak) {
-    if (len > 64) throw std::invalid_argument("thash_block32 len > 64");
-    uint8_t padded[64] = {0}, mixed[64];
-    if (len) memcpy(padded, data, len);
-    mix64_star(padded, mixed);
-    return thash_block_raw32(key, mixed, 64, tweak);
-}
-
 static Node16 thash_block16(const Key32& key, const uint8_t* data, size_t len, uint64_t tweak) {
     Key32 full = thash_block32(key, data, len, tweak);
     Node16 res;
@@ -266,12 +231,12 @@ static Node16 thash_block16(const Key32& key, const uint8_t* data, size_t len, u
     return res;
 }
 
-// Tweaks (`[57:56]` 2-bit prefix, zero Double, zero pass bit)
+// 58-bit structured counter tweaks (`2^54 <= t < 2^58`, 2-bit top prefix `[57:56]`)
 static inline uint64_t t_wots_chain(uint64_t l, uint64_t pos, uint64_t c, uint64_t step) {
     return (1ULL << 54) | (0ULL << 51) | (l << 49) | (pos << 9) | (c << 2) | step;
 }
-static inline uint64_t t_wots_prf(uint64_t l, uint64_t pos, uint64_t grp) {
-    return (1ULL << 54) | (1ULL << 51) | (l << 49) | (pos << 7) | grp;
+static inline uint64_t t_wots_prf(uint64_t l, uint64_t pos, uint64_t pair) {
+    return (1ULL << 54) | (1ULL << 51) | (l << 49) | (pos << 7) | pair;
 }
 static inline uint64_t t_wots_fold(uint64_t l, uint64_t pos, uint64_t st) {
     return (1ULL << 54) | (2ULL << 51) | (l << 49) | (pos << 6) | st;
@@ -395,29 +360,28 @@ static Node16 quad_fold16(const Key32& P, const Node16 roots[16], uint64_t J) {
 }
 
 static Node16 wots_fold(const Key32& P, const Node16 ys[64], uint64_t l, uint64_t pos) {
-    // Chained 4-lane WOTS_FOLD: 4 parallel lanes x 8 steps (2 endpoints + acc) + 1 tip fold (33 calls)
-    Node16 tips[4];
-    for (int p = 0; p < 4; ++p) {
-        Node16 acc{};
-        int base = 16 * p;
-        for (int s = 0; s < 8; ++s) {
-            uint8_t blk[48];
-            memcpy(blk,      ys[base + 2 * s].data(),     16);
-            memcpy(blk + 16, ys[base + 2 * s + 1].data(), 16);
-            memcpy(blk + 32, acc.data(),                  16);
-            acc = thash_block16(P, blk, 48, t_wots_fold(l, pos, (uint64_t)(8 * p + s)));
-        }
-        tips[p] = acc;
+    // 3-level 4-ary QuadFold WOTS_FOLD: 64 -> 16 (st=0..15) -> 4 (st=16..19) -> 1 (st=20) (21 calls)
+    Node16 a[16];
+    for (int q = 0; q < 16; ++q) {
+        uint8_t blk[64];
+        for (int i = 0; i < 4; ++i) memcpy(blk + 16 * i, ys[4 * q + i].data(), 16);
+        a[q] = thash_block16(P, blk, 64, t_wots_fold(l, pos, (uint64_t)q));
+    }
+    Node16 b[4];
+    for (int r = 0; r < 4; ++r) {
+        uint8_t blk[64];
+        for (int i = 0; i < 4; ++i) memcpy(blk + 16 * i, a[4 * r + i].data(), 16);
+        b[r] = thash_block16(P, blk, 64, t_wots_fold(l, pos, (uint64_t)(16 + r)));
     }
     uint8_t tip_blk[64];
-    for (int p = 0; p < 4; ++p) memcpy(tip_blk + 16 * p, tips[p].data(), 16);
-    return thash_block16(P, tip_blk, 64, t_wots_fold(l, pos, 32));
+    for (int r = 0; r < 4; ++r) memcpy(tip_blk + 16 * r, b[r].data(), 16);
+    return thash_block16(P, tip_blk, 64, t_wots_fold(l, pos, 20));
 }
 
-static Node16 wots_pk(const Key32& sk_seed, const Key32& P, uint64_t l, uint64_t pos) {
+static Node16 wots_pk(const Key32& sk_tree, const Key32& P, uint64_t l, uint64_t pos) {
     Node16 ys[64];
     for (int pair = 0; pair < 32; ++pair) {
-        Key32 q = thash_block_raw32(sk_seed, nullptr, 0, t_wots_prf(l, pos, (uint64_t)pair));
+        Key32 q = thash_block32(sk_tree, nullptr, 0, t_wots_prf(l, pos, (uint64_t)pair));
         for (int r = 0; r < 2; ++r) {
             int c = 2 * pair + r;
             Node16 x; memcpy(x.data(), q.data() + 16 * r, 16);
@@ -428,12 +392,12 @@ static Node16 wots_pk(const Key32& sk_seed, const Key32& P, uint64_t l, uint64_t
     return wots_fold(P, ys, l, pos);
 }
 
-static Bytes wots_sign(const Key32& sk_seed, const Key32& P,
+static Bytes wots_sign(const Key32& sk_tree, const Key32& P,
                        const Node16& d, uint64_t l, uint64_t pos) {
     auto v = wots_mt_unrank(d);
     Bytes sig(1024);
     for (int pair = 0; pair < 32; ++pair) {
-        Key32 q = thash_block_raw32(sk_seed, nullptr, 0, t_wots_prf(l, pos, (uint64_t)pair));
+        Key32 q = thash_block32(sk_tree, nullptr, 0, t_wots_prf(l, pos, (uint64_t)pair));
         for (int r = 0; r < 2; ++r) {
             int c = 2 * pair + r, cut = 4 - v[c];
             Node16 x; memcpy(x.data(), q.data() + 16 * r, 16);
@@ -445,13 +409,13 @@ static Bytes wots_sign(const Key32& sk_seed, const Key32& P,
     return sig;
 }
 
-static std::pair<Node16, Bytes> wots_sign_capture(const Key32& sk_seed, const Key32& P,
+static std::pair<Node16, Bytes> wots_sign_capture(const Key32& sk_tree, const Key32& P,
                                                   const Node16& d, uint64_t l, uint64_t pos) {
     auto v = wots_mt_unrank(d);
     Node16 ys[64];
     Bytes sig(1024);
     for (int pair = 0; pair < 32; ++pair) {
-        Key32 q = thash_block_raw32(sk_seed, nullptr, 0, t_wots_prf(l, pos, (uint64_t)pair));
+        Key32 q = thash_block32(sk_tree, nullptr, 0, t_wots_prf(l, pos, (uint64_t)pair));
         for (int r = 0; r < 2; ++r) {
             int c = 2 * pair + r, cut = 4 - v[c];
             Node16 x, cap; memcpy(x.data(), q.data() + 16 * r, 16);
@@ -479,8 +443,18 @@ static Node16 wots_verify_pk(const Key32& P, const Node16& d, const uint8_t* sig
     return wots_fold(P, ys, l, pos);
 }
 
+static bool framed_len_ok(size_t ctx_len, size_t msg_len) {
+    if (ctx_len > 255u) return false;
+    uint64_t max_u64 = std::numeric_limits<uint64_t>::max();
+    uint64_t c = (uint64_t)ctx_len;
+    uint64_t m = (uint64_t)msg_len;
+    // Normative Requirement R3: |M| + |ctx| + 10 < 2^64 (non-wrapping)
+    return m < max_u64 - c - 9u;
+}
+
 static Bytes ctx_frame(const Bytes& ctx, const Bytes& msg) {
-    if (ctx.size() > 255u) throw std::invalid_argument("ctx length > 255");
+    if (!framed_len_ok(ctx.size(), msg.size()))
+        throw std::invalid_argument("ctx > 255 or |M| + |ctx| + 10 >= 2^64");
     Bytes out;
     out.reserve(2 + ctx.size() + msg.size());
     out.push_back(0x00);
@@ -714,7 +688,7 @@ static std::pair<Bytes, uint32_t> sign(
     for (int i = 0; i < 16; ++i) {
         std::vector<Node16> secs(n_fl), leaves(n_fl);
         for (size_t pair = 0; pair < n_fl / 2; ++pair) {
-            Key32 q = thash_block_raw32(sk_tree, nullptr, 0, t_fors_prf(J, (uint64_t)i, (uint64_t)pair));
+            Key32 q = thash_block32(sk_tree, nullptr, 0, t_fors_prf(J, (uint64_t)i, (uint64_t)pair));
             memcpy(secs[2 * pair].data(), q.data(), 16);
             memcpy(secs[2 * pair + 1].data(), q.data() + 16, 16);
         }
@@ -888,7 +862,7 @@ static bool verify_core(const Bytes& vk, const Key32& X, const Bytes& sig,
 
 static bool verify(const Bytes& vk, const Bytes& ctx, const Bytes& msg, const Bytes& sig,
                    bool allow_custom_shapes = false) {
-    if (vk.size() != 52 || ctx.size() > 255u) return false;
+    if (vk.size() != 52 || !framed_len_ok(ctx.size(), msg.size())) return false;
     VKShape sh;
     if (!VKShape::unpack_bytes(vk.data() + 48, sh)) return false;
     if (!allow_custom_shapes && !sh.is_core()) return false;
