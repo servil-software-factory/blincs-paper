@@ -1,27 +1,29 @@
 #!/usr/bin/env python3
-"""Verification & modeling script for BLINCS_COMPARISON.tex (v2.6, rev 2026-12-10-r2; run with `python3 -B`, NOT `-O`).
+"""Verification & modeling script for BLINCS_COMPARISON.tex (rev 2026-12-23 @ 6d8f817; run with `python3 -B`, NOT `-O`).
 
-Explicitly separates five categories of verified quantities (external benchmark TSVs,
-hardware-wallet timings, and zk.golf records are transcribed constants, not ingested raw):
-  1. EXACT IDENTITIES: wire/key/cache sizes (BLINCS, SLH-DSA-128s/f, Bonsai 0.4.0-rc.2,
-     ethereum/lean-sphincs @ 28e21de4, HSS/LMS), 64 B / 36 B compression & permutation counts,
-     pooled-R1CS worst-case hash calls, WOTS-MT multiset capacity, and Appendix A virtual-tree
-     target counts.
+Note on provenance: specification parameters (from BLINCS_SPEC.tex @ 6d8f817), external
+benchmark TSVs, hardware-wallet timings, and zk.golf records are transcribed constants
+checked for internal arithmetic consistency (only tab:bench7 Panels A and B are parsed
+directly from BLINCS_COMPARISON.tex):
+  1. EXACT IDENTITIES: wire/key/cache sizes (BLINCS rev 2026-12-23 Core [9,10,14] & Epoch
+     [19,14], SLH-DSA-128s/f, Bonsai 0.4.0-rc.2, ethereum/lean-sphincs @ 28e21de4, HSS/LMS),
+     exact ctxFrame(ctx, M) boundary tests (H_SALT <= 54 B, H_MSG <= 62 B, 64 B overflow),
+     compression & permutation counts (incl. all 4 Epoch direct/amortized endpoints),
+     pooled/per-chain R1CS calls, WOTS-MT multiset capacity, and Appendix A target counts.
   2. ZKGOLF F2-R1CS HASH-CORE MODEL: Lean-4-verified pure R1CS-over-GF(2) per-compression
-     counts from https://zk.golf/ (BLAKE3=10,298; SHA-256=22,187), derived Keccak-f[1600]
-     chi-gate count (38,400), and modeled BLAKE2s/BLAKE2b/SHA-512 counts multiplied by
-     verification calls.
+     counts from https://zk.golf/ (BLAKE3=10,298; SHA-256=22,187), sparse zero-word BLAKE3
+     deductions (-2,604 on 16 B / -1,736 on 32 B), derived Keccak-f[1600] chi-gate count
+     (38,400), and modeled BLAKE2s/BLAKE2b/SHA-512 counts multiplied by verification calls.
   3. EXACT BINOMIAL & MULTI-USER NA FORS BOUNDS: exact finite Binomial single-user FORS
-     occupancy for BLINCS, Poisson average-slot estimates for alternatives, and
-     uniform Multinomial Negative Association worst-user bounds at U = 10^15 keys plus
-     PK.seed collision and heuristic preprocessing estimates. For independent
-     integer enclosures of SLINCS table rounding, run check_fors_bounds.py.
+     occupancy for BLINCS (H=33, k=16, a=8) & v2.5 reference, Poisson average-slot estimates
+     for alternatives, and uniform Multinomial Negative Association worst-user bounds at
+     U = 10^12 / 10^15 keys plus PK.seed collision and heuristic preprocessing estimates.
   4. EXACT-IMAGE MONTE CARLO POST-REUSE DIAGNOSTICS: WOTS-MT (full multinomial type, 20,000 pairs),
      WOTS+ w=4 (20,000 pairs), Bonsai WOTS+C, leanSPHINCS WOTS+C, classic WOTS+ w=16, and WOTS+CS (5,000 pairs each).
-  5. BENCHMARK & MCU MODELS: tab:m33 Cortex-M33 cycle models for BLINCS, SLH-DSA,
-     and Bonsai (0.4.0-rc.2), plus tab:bench7 Panels A and B (bench-sigs @ 260838c4,
-     dataset 2026-12-10-blincs-128 paired with locked baselines @ 4654fb7) structurally parsed
-     directly from BLINCS_COMPARISON.tex with 5 negative parser regression tests.
+  5. BENCHMARK & MCU MODELS: tab:m33 Cortex-M33 & M55+Helium cycle models for rev 2026-12-23
+     BLINCS, SLH-DSA, and Bonsai (0.4.0-rc.2), plus historical 7-host tab:bench7 Panels A and B
+     (bench-sigs @ 260838c4, dataset 2026-12-10-blincs-128 paired with locked baselines @ 4654fb7)
+     structurally parsed directly from BLINCS_COMPARISON.tex with 5 negative parser regression tests.
 """
 
 import decimal
@@ -296,7 +298,7 @@ def main():
     test_exact_image_dp_exhaustive()
 
     print("=" * 78)
-    print("1. EXACT IDENTITIES: BLINCS (rev 2026-12-10-r2, WOTS-MT w=5 L=64 S=89, FORS 16x2^11, [8,8,14])")
+    print("1. EXACT IDENTITIES: BLINCS (rev 2026-12-23, WOTS-MT w=5 L=64 S=89, 4q FORS 16x2^8, [9,10,14] & [19,14])")
     print("=" * 78)
     # WOTS-MT multiset size: 64! / (23! 14! 12! 9! 6!) > 2^128 (deterministic fixed-weight)
     wots_mt_tot = math.factorial(64) // (
@@ -305,48 +307,89 @@ def main():
     assert wots_mt_tot > (1 << 128) and abs(math.log2(wots_mt_tot) - 128.4028) < 0.001
     assert 0 * 23 + 1 * 14 + 2 * 12 + 3 * 9 + 4 * 6 == 89
 
-    # Wire & VK sizes across Table 1 hash-based schemes (r2)
-    vk_r2, sig_r2 = 48, 32 + 16 * (1 + 11) * 16 + 3 * 64 * 16 + (8 + 8 + 14) * 16
+    # Wire & VK sizes across Table 1 hash-based schemes (rev 2026-12-23)
+    vk_bl = 52  # P (32 B) || root (16 B) || shape4 (4 B)
+    fors_wire_4q = 16 * (1 + 4 * 3) * 16  # 16 * 208 = 3,328 B
+    sig_core = 32 + fors_wire_4q + 3 * 64 * 16 + (9 + 10 + 14) * 16
+    sig_ep = 32 + fors_wire_4q + 2 * 64 * 16 + (19 + 14) * 16
     vk_slh, sig_slh_s = 32, 16 * (1 + 14 * 13 + 7 * 35 + 63)
     sig_slh_f = 16 * (1 + 33 * 7 + 22 * 35 + 66)
     vk_bon, sig_bon = 40, 20 + 18 * 220 + 3 * 1064 + 32 * 20
     vk_hss, sig_hss_32 = 60, 4 + 2 * (4 + 4 + 32 + 34 * 32 + 4 + 20 * 32) + 56
     sig_hss_24 = 4 + 2 * (4 + 4 + 24 + 26 * 24 + 4 + 20 * 24) + 48
-    assert (vk_r2, sig_r2, vk_r2 + sig_r2) == (48, 6656, 6704)
-    assert round((1 - sig_r2 / sig_slh_s) * 100, 1) == 15.3
+    assert (vk_bl, sig_core, vk_bl + sig_core) == (52, 6960, 7012)
+    assert (vk_bl, sig_ep, vk_bl + sig_ep) == (52, 5936, 5988)
+    assert (sig_core - 5646, sig_ep - 5646) == (1314, 290)
     assert (vk_slh, sig_slh_s, sig_slh_f) == (32, 7856, 17088)
     assert (vk_bon, sig_bon, vk_bon + sig_bon) == (40, 7812, 7852)
     assert (vk_hss, sig_hss_32, vk_hss + sig_hss_32, sig_hss_24) == (60, 3604, 3664, 2332)
-    # Canonical r2 layer-2 binary-heap caches: 512 KiB (h=0..14), 256 KiB (h=1..14), 16 KiB (h=5..14), 4 KiB (h=7..14)
+    # Canonical layer-2 binary-heap caches: 512 KiB (h=0..14), 256 KiB (h=1..14), 16 KiB (h=5..14), 4 KiB (h=7..14)
     assert ((1 << 15) * 16, (1 << 14) * 16, (1 << 10) * 16, (1 << 8) * 16) == (524288, 262144, 16384, 4096)
 
-    # Every structured domain 0x1..0xC in r2 is strictly <= 64 B (1 BLAKE3 compression, 32 B folded out)
-    assert all(b3_comps(n) == 1 for n in (0, 16, 32, 64))
-    c_m64 = b3_comps(64)
-    assert c_m64 == 1
-    wots_r2_leaf = 32 + 64 * 4 + 21  # 309 (32 Dual PRF 0x8 + 256 chain steps + 21 QuadFold 0xA)
-    kg_r2 = (1 << 14) * wots_r2_leaf + ((1 << 14) - 1)  # 5,079,039
-    fors_r2 = 16 * (1024 + 2048 + 2047) + 5             # 81,909 (1024 Dual PRF 0x4 + 2048 leaves + 2047 parents + 5 QuadFold 0x7)
-    l0_r2 = (1 << 8) * wots_r2_leaf + ((1 << 8) - 1)    # 79,359
-    l2_act_r2 = 32 + (64 * 4 - 89)                      # 199 (active L2 WOTS-MT signing)
-    pre_sign_r2 = (2 + c_m64) + (2 + c_m64)             # 6 (0xC + 0x3 + H_SALT + 0x1 + H_MSG + 0x2)
-    sign_r2_512k = pre_sign_r2 + fors_r2 + 2 * l0_r2 + l2_act_r2
-    sign_r2_256k = sign_r2_512k - l2_act_r2 + (2 * wots_r2_leaf + 1)
-    sign_r2_16k = sign_r2_512k - l2_act_r2 + (32 * wots_r2_leaf + 31)
-    sign_r2_4k = sign_r2_512k - l2_act_r2 + (128 * wots_r2_leaf + 127)
-    sign_r2_unc = sign_r2_512k - l2_act_r2 + kg_r2
-    ver_r2 = (2 + c_m64) + (16 * (1 + 11) + 5) + 3 * (89 + 21) + (8 + 8 + 14)
-    assert (wots_r2_leaf, fors_r2, l0_r2, l2_act_r2, kg_r2, ver_r2) == (309, 81909, 79359, 199, 5079039, 560)
-    assert (sign_r2_512k, sign_r2_256k, sign_r2_16k, sign_r2_4k, sign_r2_unc) == (240832, 241252, 250552, 280312, 5319672)
-    assert round((ver_r2 - 3) / sign_r2_512k * 100, 2) == 0.23
-    assert round(kg_r2 / sign_r2_512k, 1) == 21.1
-    # Verify "where the calls go" breakdown (tab:call_breakdown) for BLINCS
-    assert (2 + c_m64, 16 * (1 + 11), 3 * 89, 8 + 8 + 14, 5 + 3 * 21) == (3, 192, 267, 30, 68)
-    assert 3 + 192 + 267 + 30 + 68 == ver_r2
-    # Per-chain unpooled R1CS call count for BLINCS (3*(64*4+21) + 197 + 30 + 3 = 1,061)
-    ver_r2_per_chain = 3 * (64 * 4 + 21) + (16 * (1 + 11) + 5) + (8 + 8 + 14) + (2 + c_m64)
-    assert ver_r2_per_chain == 1061
-    print(f"BLINCS: VK={vk_r2} Sig={sig_r2} KG={kg_r2:,} Sign512K={sign_r2_512k:,} Sign16K={sign_r2_16k:,} Sign4K={sign_r2_4k:,} Ver={ver_r2} (per-chain={ver_r2_per_chain})")
+    # Normative ctxFrame(ctx, M) = 0x00 || u8(|ctx|) || ctx || M (len = 2 + |ctx| + |M|):
+    #   H_SALT hashes zeros(8) || ctxFrame -> 1 block iff |ctx| + |M| <= 54 B
+    #   H_MSG  hashes ctxFrame             -> 1 block iff |ctx| + |M| <= 62 B
+    assert all(b3_comps(n) == 1 for n in (0, 4, 16, 32, 36, 52, 64))
+    def blincs_hsalt_comps(ctx_len: int, msg_len: int) -> int:
+        return b3_comps(10 + ctx_len + msg_len)
+    def blincs_hmsg_comps(ctx_len: int, msg_len: int) -> int:
+        return b3_comps(2 + ctx_len + msg_len)
+    # Boundary tests on both sides of 54 B (H_SALT) and 62 B (H_MSG), empty & nonempty ctx, and 64 B msg
+    assert (blincs_hsalt_comps(0, 54), blincs_hsalt_comps(0, 55)) == (1, 2)
+    assert (blincs_hsalt_comps(10, 44), blincs_hsalt_comps(10, 45)) == (1, 2)
+    assert (blincs_hmsg_comps(0, 62), blincs_hmsg_comps(0, 63)) == (1, 2)
+    assert (blincs_hmsg_comps(12, 50), blincs_hmsg_comps(12, 51)) == (1, 2)
+    assert (blincs_hsalt_comps(0, 64), blincs_hmsg_comps(0, 64)) == (2, 2)
+    c_hsalt_1b = blincs_hsalt_comps(0, 54)
+    c_hmsg_1b = blincs_hmsg_comps(0, 62)
+    assert (c_hsalt_1b, c_hmsg_1b) == (1, 1)
+    wots_leaf = 32 + 64 * 4 + 21  # 309 (32 Dual PRF 0x8 + 256 chain steps + 21 QuadFold64 0xA)
+    kg_bl = 3 + (1 << 14) * wots_leaf + ((1 << 14) - 1)  # 5,079,042 (incl. 3 DeriveKeys 0xE)
+    fors_bl = 16 * (128 + 256 + (64 + 16 + 4 + 1)) + 5  # 7,509 (4-ary 16x2^8 FORS + 5 FORS_FOLD)
+    l0_core = (1 << 9) * wots_leaf + ((1 << 9) - 1)     # 158,719
+    l1_core = (1 << 10) * wots_leaf + ((1 << 10) - 1)   # 317,439
+    l2_act = 32 + (64 * 4 - 89)                         # 199 (active top-layer WOTS-MT signing)
+    pre_sign = (2 + c_hsalt_1b) + (2 + c_hmsg_1b)       # 6 (3 HPRF + 3 H_MSG on |ctx|+|M| <= 54 B)
+    sign_core_512k = pre_sign + fors_bl + l0_core + l1_core + l2_act
+    sign_core_256k = sign_core_512k - l2_act + (2 * wots_leaf + 1)
+    sign_core_16k = sign_core_512k - l2_act + (32 * wots_leaf + 31)
+    sign_core_4k = sign_core_512k - l2_act + (128 * wots_leaf + 127)
+    sign_core_unc = sign_core_512k - l2_act + (kg_bl - 3)
+    ver_core = (2 + c_hmsg_1b) + (16 * (1 + 4) + 5) + 3 * (89 + 21) + (9 + 10 + 14)
+    ver_ep = (2 + c_hmsg_1b) + (16 * (1 + 4) + 5) + 2 * (89 + 21) + (19 + 14)
+    l0_ep_build = (1 << 19) * wots_leaf + ((1 << 19) - 1)
+    sign_ep_dir = pre_sign + fors_bl + 2 * l2_act
+    sign_ep_amort = round(sign_ep_dir + l0_ep_build / (1 << 18))
+    # At |M| = 64 B, ctx = empty: +1 Verify block (452 / 342), +2 Sign blocks (483,874 / 7,915)
+    assert (ver_core - c_hmsg_1b + blincs_hmsg_comps(0, 64), ver_ep - c_hmsg_1b + blincs_hmsg_comps(0, 64)) == (452, 342)
+    extra_sign_64 = (blincs_hsalt_comps(0, 64) - c_hsalt_1b) + (blincs_hmsg_comps(0, 64) - c_hmsg_1b)
+    assert extra_sign_64 == 2
+    assert (sign_core_512k + extra_sign_64, sign_ep_dir + extra_sign_64) == (483874, 7915)
+    # All 4 Epoch signing endpoints (+16,383..32,767 additional 0x1 trials beyond winning 0x1 in H_MSG)
+    ep_grind_lo, ep_grind_hi = (1 << 14) - 1, (1 << 15) - 1
+    assert (ep_grind_lo, ep_grind_hi) == (16383, 32767)
+    assert (sign_ep_dir + ep_grind_lo, sign_ep_dir + ep_grind_hi) == (24296, 40680)
+    assert (sign_ep_amort + ep_grind_lo, sign_ep_amort + ep_grind_hi) == (24916, 41300)
+    assert (wots_leaf, fors_bl, l0_core, l1_core, l2_act, kg_bl, ver_core, ver_ep) == (
+        309, 7509, 158719, 317439, 199, 5079042, 451, 341
+    )
+    assert (sign_core_512k, sign_core_256k, sign_core_16k, sign_core_4k, sign_core_unc) == (
+        483872, 484292, 493592, 523352, 5562712
+    )
+    assert (sign_ep_dir, sign_ep_amort, l0_ep_build) == (7913, 8533, 162529279)
+    assert round((ver_core - 3) / sign_core_512k * 100, 2) == 0.09
+    assert round(kg_bl / sign_core_512k, 1) == 10.5
+    # Verify "where the calls go" breakdown (tab:call_breakdown) for BLINCS Core & Epoch
+    assert (2 + c_hmsg_1b, 16 * 5, 3 * 89, 9 + 10 + 14, 5 + 3 * 21) == (3, 80, 267, 33, 68)
+    assert 3 + 80 + 267 + 33 + 68 == ver_core
+    assert (2 + c_hmsg_1b, 16 * 5, 2 * 89, 19 + 14, 5 + 2 * 21) == (3, 80, 178, 33, 47)
+    assert 3 + 80 + 178 + 33 + 47 == ver_ep
+    # Per-chain unpooled R1CS call counts for BLINCS Core (952) and Epoch (675)
+    ver_core_per_chain = 3 * (64 * 4 + 21) + (16 * 5 + 5) + 33 + (2 + c_hmsg_1b)
+    ver_ep_per_chain = 2 * (64 * 4 + 21) + (16 * 5 + 5) + 33 + (2 + c_hmsg_1b)
+    assert (ver_core_per_chain, ver_ep_per_chain) == (952, 675)
+    print(f"BLINCS Core: VK={vk_bl} Sig={sig_core} KG={kg_bl:,} Sign512K={sign_core_512k:,} Sign16K={sign_core_16k:,} Sign4K={sign_core_4k:,} Ver={ver_core} (per-chain={ver_core_per_chain})")
+    print(f"BLINCS Epoch: VK={vk_bl} Sig={sig_ep} SignDir={sign_ep_dir:,} SignAmort={sign_ep_amort:,} Ver={ver_ep} (per-chain={ver_ep_per_chain})")
 
     # Guard check on exact_floor_neg_log2_x100 for frac > 1
     try:
@@ -523,7 +566,11 @@ def main():
     r1cs_keccak = 24 * 1600           # 38,400
     assert (r1cs_b3, r1cs_b2s, r1cs_b2b, r1cs_s256, r1cs_s512, r1cs_keccak) == (10298, 14711, 35877, 22187, 56817, 38400)
 
-    c_r2 = ver_r2 * r1cs_b3
+    c_core_u = ver_core * r1cs_b3
+    c_ep_u = ver_ep * r1cs_b3
+    save_16, save_32 = 84 * 31, 56 * 31
+    c_core_s = c_core_u - (16 + 3 * 89) * save_16 - 33 * save_32
+    c_ep_s = c_ep_u - (16 + 2 * 89) * save_16 - 33 * save_32
     c_bon_mid = bon_b2s_mid * r1cs_b2s + bon_b2b_mid * r1cs_b2b
     c_bon_setup = (bon_b2s_mid + 1) * r1cs_b2s + (bon_b2b_mid + 1) * r1cs_b2b
     c_bon_raw = bon_b2s_raw * r1cs_b2s + bon_b2b_raw * r1cs_b2b
@@ -535,26 +582,32 @@ def main():
     c_sk_mean = float(ver_k_mean) * r1cs_keccak
     c_hss = hss_ver_pool * r1cs_s256
     c_hss_mean = float(hss_ver_mean) * r1cs_s256
-    assert round(c_r2 / 1e6, 2) == 5.77
+    assert (round(c_core_u / 1e6, 2), round(c_core_s / 1e6, 2), round(c_ep_u / 1e6, 2), round(c_ep_s / 1e6, 2)) == (4.64, 3.85, 3.51, 2.95)
+    assert round((1 - c_core_s / c_core_u) * 100, 1) == 17.1 and round((1 - c_ep_s / c_ep_u) * 100, 1) == 16.0
+    assert round(c_ep_u / c_core_u, 2) == 0.76
     assert round(c_bon_mid / 1e6, 2) == 10.75 and round(c_bon_setup / 1e6, 2) == 10.80 and round(c_bon_raw / 1e6, 2) == 20.42
     assert round(c_bon_s2_mid / 1e6, 1) == 23.8 and round(c_bon_s2_raw / 1e6, 1) == 45.7
     assert round(c_s2 / 1e6, 1) == 86.4 and round(c_s2_mean / 1e6, 1) == 48.7
     assert round(c_sk / 1e6, 1) == 148.0 and round(c_sk_mean / 1e6, 1) == 82.7
     assert round(c_hss / 1e6, 1) == 376.1 and round(c_hss_mean / 1e6, 1) == 200.0
-    assert (round(c_bon_mid / c_r2, 2), round(c_bon_setup / c_r2, 2), round(c_bon_raw / c_r2, 2),
-            round(c_s2 / c_r2, 2), round(c_sk / c_r2, 2), round(c_hss / c_r2, 2)) == (
-        1.86, 1.87, 3.54, 14.98, 25.66, 65.22
+    assert (round(c_bon_mid / c_core_u, 2), round(c_bon_setup / c_core_u, 2), round(c_bon_raw / c_core_u, 2),
+            round(c_s2 / c_core_u, 2), round(c_sk / c_core_u, 2), round(c_hss / c_core_u, 2)) == (
+        2.32, 2.33, 4.40, 18.60, 31.86, 80.98
     )
-    # Per-chain BLINCS R1CS, SP 800-230 R1CS, and HSS/LMS w=2,4 R1CS assertions
-    c_r2_pc = ver_r2_per_chain * r1cs_b3
+    # Per-chain BLINCS R1CS (uniform & sparse), SP 800-230 R1CS, and HSS/LMS w=2,4 R1CS assertions
+    c_core_pc_u = ver_core_per_chain * r1cs_b3
+    c_core_pc_s = c_core_pc_u - (16 + 3 * 256) * save_16 - 33 * save_32
+    c_ep_pc_u = ver_ep_per_chain * r1cs_b3
+    c_ep_pc_s = c_ep_pc_u - (16 + 2 * 256) * save_16 - 33 * save_32
     c_230_pool, c_230_p99 = ver_230_pool * r1cs_s256, ver_230_p99 * r1cs_s256
     c_hss2_p99, c_hss2_pool = hss_w_stats[2][0] * r1cs_s256, hss_w_stats[2][1] * r1cs_s256
     c_hss4_p99, c_hss4_pool = hss_w_stats[4][0] * r1cs_s256, hss_w_stats[4][1] * r1cs_s256
-    assert round(c_r2_pc / 1e6, 2) == 10.93 and round(c_r2_pc / c_r2, 2) == 1.89
-    assert round(c_s2 / c_r2_pc, 2) == 7.91 and round(c_r2 / c_s2 * 100, 2) == 6.68
-    assert (round(c_230_pool / 1e6, 2), round(c_230_p99 / 1e6, 2), round(c_230_pool / c_r2, 2), round(c_230_p99 / c_r2, 2)) == (8.81, 7.08, 1.53, 1.23)
-    assert (round(c_hss2_pool / 1e6, 1), round(c_hss2_p99 / 1e6, 1), round(c_hss2_pool / c_r2, 2), round(c_hss2_p99 / c_r2, 2)) == (22.5, 14.7, 3.89, 2.54)
-    assert (round(c_hss4_pool / 1e6, 1), round(c_hss4_p99 / 1e6, 1), round(c_hss4_pool / c_r2, 2), round(c_hss4_p99 / c_r2, 2)) == (47.3, 29.0, 8.21, 5.04)
+    assert (round(c_core_pc_u / 1e6, 2), round(c_core_pc_s / 1e6, 2), round(c_core_pc_u / c_core_u, 2)) == (9.80, 7.70, 2.11)
+    assert (round(c_ep_pc_u / 1e6, 2), round(c_ep_pc_s / 1e6, 2)) == (6.95, 5.52)
+    assert round(c_s2 / c_core_pc_u, 2) == 8.81
+    assert (round(c_230_pool / 1e6, 2), round(c_230_p99 / 1e6, 2), round(c_230_pool / c_core_u, 2), round(c_230_p99 / c_core_u, 2)) == (8.81, 7.08, 1.90, 1.52)
+    assert (round(c_hss2_pool / 1e6, 1), round(c_hss2_p99 / 1e6, 1), round(c_hss2_pool / c_core_u, 2), round(c_hss2_p99 / c_core_u, 2)) == (22.5, 14.7, 4.83, 3.16)
+    assert (round(c_hss4_pool / 1e6, 1), round(c_hss4_p99 / 1e6, 1), round(c_hss4_pool / c_core_u, 2), round(c_hss4_p99 / c_core_u, 2)) == (47.3, 29.0, 10.19, 6.25)
     # Bonsai WOTS+C expected grinding trials & virtual-tree + ideal-G expected total (~2^47.3)
     T_bon = build_hc_table(53, 8, 232)
     bon_expected_trials = (1 << 160) / T_bon[53][232]
@@ -566,17 +619,18 @@ def main():
     assert abs(math.log2(bon_q2) - 47.2) < 0.06
     assert abs(math.log2(bon_q2 + bon_expected_trials * bon_n_wots) - 47.3) < 0.06
     print(f"zk.golf F2-R1CS/call: B3={r1cs_b3:,}, B2s~{r1cs_b2s:,} ({r1cs_b2s/r1cs_b3:.2f}x), B2b~{r1cs_b2b:,} ({r1cs_b2b/r1cs_b3:.2f}x), S256={r1cs_s256:,} ({r1cs_s256/r1cs_b3:.2f}x), Keccak={r1cs_keccak:,} ({r1cs_keccak/r1cs_b3:.2f}x)")
-    print(f"Hash-core F2-R1CS (M): BLINCS={c_r2/1e6:.2f}, Bonsai-mid={c_bon_mid/1e6:.2f} ({c_bon_mid/c_r2:.2f}x), Bonsai-raw={c_bon_raw/1e6:.2f} ({c_bon_raw/c_r2:.2f}x), SLH-SHA2={c_s2/1e6:.1f} ({c_s2/c_r2:.2f}x), SLH-SHAKE={c_sk/1e6:.1f} ({c_sk/c_r2:.2f}x), HSS={c_hss/1e6:.1f} ({c_hss/c_r2:.2f}x)")
+    print(f"Hash-core F2-R1CS (M): Core={c_core_u/1e6:.2f} [{c_core_s/1e6:.2f} sparse], Epoch={c_ep_u/1e6:.2f} [{c_ep_s/1e6:.2f} sparse], Bonsai-mid={c_bon_mid/1e6:.2f} ({c_bon_mid/c_core_u:.2f}x), SLH-SHA2={c_s2/1e6:.1f} ({c_s2/c_core_u:.2f}x)")
 
     print("\n" + "=" * 78)
-    print("3. PROOF TARGET COUNTS, EXACT BINOMIAL & MULTI-USER NA FORS BOUNDS (rev 2026-12-10-r2)")
+    print("3. PROOF TARGET COUNTS, EXACT BINOMIAL & MULTI-USER NA FORS BOUNDS (rev 2026-12-23 & v2.5)")
     print("=" * 78)
     for label, h, heights, a, k, w, L, exp in [
-        ("BLINCS",          30, [8, 8, 14],   11, 16,  5, 64, (30.01, 45.00, 36.01, 38.01)),
-        ("SLH-128s",        63, [9] * 7,      12, 14, 16, 35, (63.00, 78.81, 68.13, 72.04)),
-        ("SLH-128f",        66, [3] * 22,      6, 33, 16, 35, (66.19, 77.04, 71.32, 75.23)),
-        ("Bonsai Cust",     32, [8, 8, 16],   10, 18,  8, 53, (32.01, 46.17, 37.73, 40.54)),
-        ("leanSPHINCS Aut", 28, [5, 5, 18],   10, 16, 16, 36, (28.05, 42.00, 33.22, 37.12)),
+        ("BLINCS Core rev20261223", 33, [9, 10, 14], 8, 16,  5, 64, (33.00, 45.00, 39.00, 41.00)),
+        ("BLINCS v2.5",        30, [8, 8, 14], 11, 16,  5, 64, (30.01, 45.00, 36.01, 38.01)),
+        ("SLH-128s",           63, [9] * 7,    12, 14, 16, 35, (63.00, 78.81, 68.13, 72.04)),
+        ("SLH-128f",           66, [3] * 22,    6, 33, 16, 35, (66.19, 77.04, 71.32, 75.23)),
+        ("Bonsai Cust",        32, [8, 8, 16], 10, 18,  8, 53, (32.01, 46.17, 37.73, 40.54)),
+        ("leanSPHINCS Aut",    28, [5, 5, 18], 10, 16, 16, 36, (28.05, 42.00, 33.22, 37.12)),
     ]:
         N_wots, cum = 0, 0
         for hl in heights:
@@ -621,6 +675,9 @@ def main():
                     tot += lp.exp() * (pc ** k)
             return float(-(tot.ln() / D(2).ln()))
 
+    assert [round(fors_binom_bits(q, 33, 16, 8), 2) for q in (10**9, 10**10, 10**11, 10**12)] == [
+        111.97, 93.50, 63.20, 22.38
+    ]
     assert [round(fors_binom_bits(q, 30, 16, 11), 2) for q in (10**9, 10**10, 10**11, 10**12)] == [
         143.45, 114.01, 70.25, 23.13
     ]
@@ -677,10 +734,18 @@ def main():
                 best = v_opt
         return -math.log2(best) + (h_total - h_live)
 
-    U_15 = 10 ** 15
+    U_12, U_15 = 10 ** 12, 10 ** 15
     assert round(fors_mu_na_bits(U_15, 10**9, 30, 30, 16, 11), 2) == 133.21
     assert round(fors_mu_na_bits(U_15, 10**10, 30, 30, 16, 11), 2) == 112.38
     assert round(fors_mu_na_bits(U_15, 10**11, 30, 30, 16, 11), 2) == 69.65
+    # Verify rev 2026-12-23 exact-cover NA bounds via check_fors_20261223 (all printed cells!)
+    import check_fors_20261223 as cf23
+    assert round(cf23.fors_bits_exact_cover(U_12, 10**9, 33, 33, 16, 8), 2) == 102.25
+    assert round(cf23.fors_bits_exact_cover(U_15, 10**9, 33, 33, 16, 8), 2) == 100.33
+    assert round(cf23.fors_bits_exact_cover(U_12, 10**10, 33, 33, 16, 8), 2) == 89.02
+    assert round(cf23.fors_bits_exact_cover(U_15, 10**10, 33, 33, 16, 8), 2) == 86.93
+    assert round(cf23.fors_bits_exact_cover(U_12, 10**11, 33, 33, 16, 8), 2) == 63.18
+    assert round(cf23.fors_bits_exact_cover(U_15, 10**11, 33, 33, 16, 8), 2) == 63.15
     assert abs(fors_mu_na_bits(U_15, 1 << 21, 23, 32, 18, 10) - 141.3) < 0.05
     assert abs(fors_mu_na_bits(U_15, 1 << 28, 32, 32, 18, 10) - 146.7) < 0.05
     assert abs(fors_mu_na_bits(U_15, 340_000, 20, 28, 16, 10) - 124.0) < 0.05
@@ -688,11 +753,22 @@ def main():
     for p_bits, exp_coll, exp_pre in [(256, 157.3, 206.2), (160, 61.3, 110.2), (144, 45.3, 94.2), (128, 29.3, 78.2)]:
         assert round(p_bits + 1 - 2 * math.log2(U_15), 1) == exp_coll
         assert round(p_bits - math.log2(U_15), 1) == exp_pre
+    assert round(256 + 1 - 2 * math.log2(U_12), 2) == 177.27
     # Triple seed collision (omega=2) for 128-bit PK.seed at U=10^15: binom(U,3)/2^256
     assert abs(-(3 * math.log2(U_15) - math.log2(6) - 256) - 109.10) < 0.01
 
-    # Full-tree virtual setup estimates (BLINCS vs SLH-DSA-128s, U=1 and U=10^15)
-    # Includes +1 for 0xC SK_PRF derivation per user (exact C_all = 88,283,280,130,048)
+    # Full-tree virtual setup estimates (BLINCS rev 2026-12-23 Core & Epoch independently, plus v2.5 & SLH-DSA-128s)
+    C_all_core = (3 + (1 << 33) * fors_bl
+                  + ((1 << 33) + (1 << 24) + (1 << 14)) * wots_leaf
+                  + ((1 << 24) * 511 + (1 << 14) * 1023 + 16383))
+    C_all_ep = (3 + (1 << 33) * fors_bl
+                + ((1 << 33) + (1 << 14)) * wots_leaf
+                + ((1 << 14) * ((1 << 19) - 1) + 16383))
+    assert (C_all_core, C_all_ep) == (67169887797250, 67164703637506)
+    for C_all_23 in (C_all_core, C_all_ep):
+        assert (round(math.log2(C_all_23), 2), round(math.log2(U_12 * C_all_23), 2), round(math.log2(U_15 * C_all_23), 2)) == (45.93, 85.80, 95.76)
+        assert [round(128 - math.log2(6 * u * C_all_23), 2) for u in (1, U_12, U_15)] == [79.48, 39.62, 29.65]
+    # Historical v2.5 setup (88,283,280,130,048)
     C_all_r2 = (1 + (1 << 30) * (16 * 3072 + 16 * 2047 + 5)
                 + ((1 << 30) + (1 << 22) + (1 << 14)) * (32 + 64 * 4 + 21)
                 + ((1 << 22) * 255 + (1 << 14) * 255 + 16383))
@@ -823,7 +899,7 @@ def main():
     ls_sign_std_mean = ls_sign_fix + 256 + 3 * float(ls_tries)
     assert (ls_kg_std, ls_kg_auto, round(ls_sign_std_mean), round(ls_sign_auto_mean)) == (565258, 144703488, 76707, 76452)
     assert ((2**11 - 1 + 8) * 18, (2**19 - 1) * 18) == (36990, 9437166)
-    assert (ls_ver * 38400, round(ls_ver * 38400 / c_r2, 2)) == (31833600, 5.52)
+    assert (ls_ver * 38400, round(ls_ver * 38400 / c_core_u, 2)) == (31833600, 6.85)
 
     assert [round(fors_avg_slot_poisson_any(28, 28, q, 16, 10), 1) for q in (32_610_000, 10**9, 10**10, 10**11, 10**12)] == [
         143.6, 111.6, 73.3, 27.1, 0.6
@@ -959,19 +1035,17 @@ def main():
     assert round((bon_b2s_raw * b2s_m33 + bon_b2b_raw * 3600 + 30000) / 1e5, 1) == 15.7
     assert round((bon_sign_reg_b2s * b2s_m33 + bon_sign_reg_b2b * 3600) / 1e8, 2) == 2.08
 
-    # BLINCS Cortex-M33 / M55 Thumb-2 & Helium MVE model (560 Ver, 250,552 Sign 16K, 280,312 Sign 4K, 5.08M KG)
-    ver_r2_m33_cyc = round(ver_r2 * 757.1 + 15328)
-    assert ver_r2_m33_cyc == 439304 and round(ver_r2_m33_cyc / 1e5, 2) == 4.39
-    assert round(ver_r2_m33_cyc / 168e3, 2) == 2.61
-    assert round((ver_r2 * 660 + 7050) / 400e3, 2) == 0.94
-    assert (round(sign_r2_16k * 757.1 / 1e8, 2), round(sign_r2_4k * 757.1 / 1e8, 2),
-            round(sign_r2_512k * 757.1 / 1e8, 2), round(kg_r2 * 757.1 / 1e8, 1)) == (1.90, 2.12, 1.82, 38.5)
-    # Cortex-M55 + Helium MVE (400 MHz, bench-sigs @ 260838c4):
-    # Note: build_map.py rounds Verify to 378,000 cyc (vs 560*660+7050 = 376,650) and 4 KiB Sign
-    # to 280,384*650 = 182,249,600 cyc (vs Spec 280,312*650 = 182,202,800); both round to 0.94 ms and 0.46 s.
-    assert round((sign_r2_4k * 650) / 400e6, 2) == 0.46
-    assert (round(378000 / 400e3, 2), round(sign_r2_16k * 650 / 400e6, 2),
-            round(182249600 / 400e6, 2), round(3301375350 / 400e6, 2)) == (0.94, 0.41, 0.46, 8.25)
+    # BLINCS rev 2026-12-23 Cortex-M33 / M55 Thumb-2 & Helium MVE models
+    ver_core_m33_cyc = round(ver_core * 757.1 + 15328)
+    ver_ep_m33_cyc = round(ver_ep * 757.1 + 15328)
+    assert ver_core_m33_cyc == 356780 and round(ver_core_m33_cyc / 1e5, 2) == 3.57 and round(ver_core_m33_cyc / 168e3, 2) == 2.12
+    assert ver_ep_m33_cyc == 273499 and round(ver_ep_m33_cyc / 1e5, 2) == 2.73 and round(ver_ep_m33_cyc / 168e3, 2) == 1.63
+    assert (round(sign_core_16k * 757.1 / 1e8, 2), round(sign_core_4k * 757.1 / 1e8, 2),
+            round(sign_core_512k * 757.1 / 1e8, 2), round(kg_bl * 757.1 / 1e8, 1)) == (3.74, 3.96, 3.66, 38.5)
+    # Cortex-M55 + Helium MVE (400 MHz, 660 cyc/comp + 7050 Ver, 650 cyc/comp Sign)
+    assert (round((ver_core * 660 + 7050) / 400e3, 2), round((ver_ep * 660 + 7050) / 400e3, 2)) == (0.76, 0.58)
+    assert (round(sign_core_16k * 650 / 400e6, 2), round(sign_core_4k * 650 / 400e6, 2),
+            round(kg_bl * 650 / 400e6, 2)) == (0.80, 0.85, 8.25)
     assert (round(3113248 / 400e3, 2), round(2774477597 / 400e6, 2)) == (7.78, 6.94)
     assert (round(750000 / 400e3, 2), round(2100000 / 400e3, 2)) == (1.88, 5.25)
     assert (round(240000 / 400e3, 2), round(6500000 / 400e3, 2)) == (0.60, 16.25)
